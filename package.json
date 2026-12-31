@@ -24,7 +24,7 @@
 				{
 					"id": "lua-mtavscode",
 					"title": "Lua MTA",
-					"icon": "media/resources.svg"
+					"icon": "$(server)"
 				}
 			]
 		},
