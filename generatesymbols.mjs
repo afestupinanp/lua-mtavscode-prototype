@@ -5,7 +5,7 @@ import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { randomBytes } from 'crypto';
-import { BASE_URL_WIKI, MODEL_FLAGS, RATE_LIMIT_MS, sleep, toWikiUrl } from './wikiutils.js';
+import { BASE_URL_WIKI, MODEL_FLAGS, RATE_LIMIT_MS, sleep, toWikiUrl } from './wikiutils.mjs';
 
 const MODEL_PATH = process.env.LLAMA_MODEL ?? 'unsloth/gemma-4-E4B-it-GGUF:UD-IQ2_M';
 const LLAMA_CLI_PATH = process.env.LLAMA_CLI ?? 'llama-cli';
@@ -394,7 +394,7 @@ const parseCliArgs = (argv) => {
  * Prints usage information.
  */
 const printUsage = () => {
-    console.log('Usage: node generatesymbols.js <wiki-url-or-article> [more articles...] [-hf <user>/<model>[:quant]]');
+    console.log('Usage: node generatesymbols.mjs <wiki-url-or-article> [more articles...] [-hf <user>/<model>[:quant]]');
     console.log('Example: npm run generate -- outputChatBox');
     console.log(`Model can also be set with the LLAMA_MODEL environment variable (default: ${MODEL_PATH}).`);
     console.log('Raw LLM output is appended to src/symbols/llm-output.log.');

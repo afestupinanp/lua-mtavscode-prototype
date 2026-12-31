@@ -189,8 +189,8 @@
 		"watch": "tsc -watch -p ./",
 		"pretest": "npm run compile && npm run lint",
 		"test": "node ./out/test/runTest.js",
-		"generate": "node generatesymbols.js",
-		"crawl": "node crawlsymbols.js",
+		"generate": "node generatesymbols.mjs",
+		"crawl": "node crawlsymbols.mjs",
 		"package": "vsce package",
 		"publish": "vsce publish"
 	},

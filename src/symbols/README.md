@@ -2,7 +2,7 @@
 
 ## How does it work?
 
-`generatesymbols.js` uses [llama.cpp](https://github.com/ggml-org/llama.cpp) (`llama-cli`) to extract structured symbol data from MTA Wiki articles. The wiki formatting is inconsistent between pages, so the script fetches the raw wikitext and asks a local LLM to return a JSON object constrained by a JSON schema matching the format described below.
+`generatesymbols.mjs` uses [llama.cpp](https://github.com/ggml-org/llama.cpp) (`llama-cli`) to extract structured symbol data from MTA Wiki articles. The wiki formatting is inconsistent between pages, so the script fetches the raw wikitext and asks a local LLM to return a JSON object constrained by a JSON schema matching the format described below.
 
 You need `llama-cli` installed and a GGUF model available. Pass the model with `-hf` (Hugging Face repo) or the `LLAMA_MODEL` environment variable:
 

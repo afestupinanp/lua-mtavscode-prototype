@@ -52,6 +52,6 @@ The extension has the following settings:
 * ``lua-mtavscode.mtaServerPath``: Path to the MTA:SA server installation directory (the folder containing ``mods/deathmatch/resources``). Used to list local resources and to install resources downloaded from the MTA Community website. Can be set from the resources view or configured manually.
 
 ## Generation script
-The wiki pages are parsed with [`generatesymbols.js`](./generatesymbols.js), which uses `llama-cli` (from [llama.cpp](https://github.com/ggml-org/llama.cpp)) and a local GGUF model to extract structured symbol data from the inconsistent wiki formatting. Raw model output is logged to the gitignored `src/symbols/llm-output.log` for debugging. See [src/symbols/README.md](./src/symbols/README.md) for usage details.
+The wiki pages are parsed with [`generatesymbols.mjs`](./generatesymbols.mjs), which uses `llama-cli` (from [llama.cpp](https://github.com/ggml-org/llama.cpp)) and a local GGUF model to extract structured symbol data from the inconsistent wiki formatting. Raw model output is logged to the gitignored `src/symbols/llm-output.log` for debugging. See [src/symbols/README.md](./src/symbols/README.md) for usage details.
 
 To add symbols manually, or to debug the script, [please see here.](https://github.com/afestupinanp/lua-mtavscode-prototype/tree/dev/src/symbols#readme)

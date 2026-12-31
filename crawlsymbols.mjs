@@ -2,7 +2,7 @@ import { spawn } from 'child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { BASE_URL_WIKI, MODEL_FLAGS, RATE_LIMIT_MS, USER_AGENT, sleep, toArticleName } from './wikiutils.js';
+import { BASE_URL_WIKI, MODEL_FLAGS, RATE_LIMIT_MS, USER_AGENT, sleep, toArticleName } from './wikiutils.mjs';
 
 const DEFAULT_MODEL_PATH = process.env.LLAMA_MODEL ?? 'unsloth/gemma-4-E2B-it-GGUF:UD-IQ2_M';
 const DEFAULT_SEED_PAGES = [
@@ -44,7 +44,7 @@ const SYMBOL_TEMPLATE_PATTERN = /^Template:(Client|Server|Server client|Shared|H
 const TITLES_PER_QUERY = 50;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const GENERATE_SYMBOLS_PATH = join(__dirname, 'generatesymbols.js');
+const GENERATE_SYMBOLS_PATH = join(__dirname, 'generatesymbols.mjs');
 const GENERATED_PATH = join(__dirname, 'src/symbols/generated.json');
 const CRAWL_LIST_PATH = join(__dirname, 'src/symbols/crawl-list.txt');
 const CRAWL_UNFINISHED_PATH = join(__dirname, 'src/symbols/unfinished.json');
@@ -332,7 +332,7 @@ const loadCrawlList = () => {
 };
 
 /**
- * Runs generatesymbols.js for a single article and waits for it to finish.
+ * Runs generatesymbols.mjs for a single article and waits for it to finish.
  * @param {string} modelPath Model to pass to llama-cli.
  * @param {string} article Article name.
  * @returns {Promise<boolean>} True when the generator succeeded.
@@ -403,7 +403,7 @@ const parseCliArgs = (argv) => {
  * Prints usage information.
  */
 const printUsage = () => {
-    console.log('Usage: node crawlsymbols.js [seed-page-or-url ...] [-hf <user>/<model>[:quant]] [--fresh] [--dry-run] [--resume]');
+    console.log('Usage: node crawlsymbols.mjs [seed-page-or-url ...] [-hf <user>/<model>[:quant]] [--fresh] [--dry-run] [--resume]');
     console.log(`Default seed pages: ${DEFAULT_SEED_PAGES.join(', ')}`);
     console.log('Crawls every symbol linked from the seed pages, skipping symbols already in generated.json.');
     console.log('  --fresh    crawl every linked article again, even when its symbol already exists');

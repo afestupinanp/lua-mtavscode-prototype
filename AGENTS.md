@@ -29,7 +29,9 @@ VS Code extension providing IntelliSense-like autocomplete, hover docs, snippets
 | `src/symbols/generated.json` | Symbol database (≥1000 methods/events), relative paths resolved from `out/` at runtime |
 | `src/symbols/mta-keywords.json` | Keyword hover docs (`root`, `source`, `localPlayer`, ...) |
 | `src/snippets/*.json` | Lua and XML snippets referenced from `package.json` `contributes.snippets` |
-| `generatesymbols.js` | Wiki extractor using `llama-cli` (`-hf <repo>`) with a JSON schema. ESM, appends raw model output to gitignored `src/symbols/llm-output.log` |
+| `generatesymbols.mjs` | Wiki extractor using `llama-cli` (`-hf <repo>`) with a JSON schema. ESM, appends raw model output to gitignored `src/symbols/llm-output.log` |
+| `crawlsymbols.mjs` | Crawls MTA Wiki listing pages and runs `generatesymbols.mjs` for each discovered symbol |
+| `wikiutils.mjs` | Shared wiki helpers used by the generation scripts |
 | `out/` | Compiled output (gitignored, do not edit by hand) |
 
 ## Common commands
