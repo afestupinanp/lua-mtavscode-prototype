@@ -24,7 +24,7 @@ export class MTAClass {
     public constructor(className: string) {
         // Load symbols from JSON file.
         // this.jsonSymbol = require("../symbols/" + className.toLowerCase() + ".json");
-        this.jsonSymbol = Utils.loadJsonFile(`symbols/${className.toLowerCase()}.json`)
+        this.jsonSymbol = Utils.loadJsonFile(`symbols/${className.toLowerCase()}.json`);
 
         this.className = className;
         // We have to iterate over the registered symbols in the JSON file...

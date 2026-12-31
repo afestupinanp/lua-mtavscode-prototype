@@ -2,10 +2,11 @@
 .vscode-test/**
 out/test/**
 src/**
+.github
 .gitignore
 vsc-extension-quickstart.md
 **/tsconfig.json
-**/.eslintrc.json
+**/eslint.config.js
 **/*.map
 **/*.ts
 AGENTS.md

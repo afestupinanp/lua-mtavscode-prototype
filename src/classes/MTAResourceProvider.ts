@@ -436,7 +436,7 @@ export class MTAResourceProvider implements vscode.TreeDataProvider<ResourceTree
             terms.push(`description "${this.communityQuery.description}"`);
         }
         if (this.communityQuery.category) {
-            const category: ResourceCategoryOption | undefined = MTAResourceProvider.CATEGORY_OPTIONS.find((option: ResourceCategoryOption) => option.value == this.communityQuery?.category);
+            const category: ResourceCategoryOption | undefined = MTAResourceProvider.CATEGORY_OPTIONS.find((option: ResourceCategoryOption) => option.value === this.communityQuery?.category);
             if (category) {
                 terms.push(category.label);
             }

@@ -185,7 +185,7 @@
 	"scripts": {
 		"vscode:prepublish": "npm run compile",
 		"compile": "tsc --diagnostics -p ./",
-		"lint": "eslint src --ext ts",
+		"lint": "eslint src",
 		"watch": "tsc -watch -p ./",
 		"pretest": "npm run compile && npm run lint",
 		"test": "node ./out/test/runTest.js",

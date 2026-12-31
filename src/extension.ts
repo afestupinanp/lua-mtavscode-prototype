@@ -60,7 +60,7 @@ let isProduction: boolean = false;
  * @param context The extension context.
  */
 export function activate(context: vscode.ExtensionContext) {
-	isProduction = context.extensionMode == vscode.ExtensionMode.Production;
+	isProduction = context.extensionMode === vscode.ExtensionMode.Production;
 
 	// debug
 	if (!isProduction) {
@@ -136,7 +136,7 @@ export function activate(context: vscode.ExtensionContext) {
 
 	// watch for file saving.
 	vscode.workspace.onDidSaveTextDocument((document) => {
-		if (document.uri.fsPath == currentFilePath) {
+		if (document.uri.fsPath === currentFilePath) {
 			return;
 		}
 		getFileSide(document);
@@ -545,7 +545,7 @@ function handleScaffoldProject(): void {
 				vscode.window.showInputBox({title: "Type the author of the resource"}).then((author: string|undefined) => {
 					vscode.window.showQuickPick(['gamemode', 'script', 'map', 'misc'], {title: "Select the resource type", canPickMany: false}).then((resourceType: string|undefined) => {
 						vscode.window.showQuickPick(['Yes', 'No'], {title: "Do you want to create a git repo for this?", canPickMany: false}).then((createRepo: string|undefined) => {
-							const createGitRepo: boolean = createRepo == 'No' || !createRepo ? false : true;
+							const createGitRepo: boolean = createRepo === 'No' || !createRepo ? false : true;
 							let metaFile: string = META_XML_FILE;
 							metaFile = metaFile.replace('{author}', author);
 							metaFile = metaFile.replace('{description}', description);
@@ -632,7 +632,7 @@ function registerStructuredProviders(context: vscode.ExtensionContext) {
 			// Create a completionItems list.
 			let completionItems: vscode.CompletionList = new vscode.CompletionList();
 
-			let symbols = Object.entries(globalSymbolList).filter(([_name, symbol]) => symbol.type === SymbolType.METHOD && symbol.scriptSide === scriptSide || symbol.scriptSide == Scriptside.SHARED);
+			let symbols = Object.entries(globalSymbolList).filter(([_name, symbol]) => symbol.type === SymbolType.METHOD && symbol.scriptSide === scriptSide || symbol.scriptSide === Scriptside.SHARED);
 			symbols.forEach(([_name, symbol]) => {
 				let completionItem: any = createCompletionItem(symbol as MTASymbol);
 				if (completionItem) {
