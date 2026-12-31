@@ -29,12 +29,15 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
+          node-version: 22
           cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            pnpm-workspace.yaml
 
       - name: Install dependencies
         working-directory: .
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
       - name: Build extension
         working-directory: .

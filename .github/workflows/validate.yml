@@ -27,7 +27,9 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            pnpm-workspace.yaml
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

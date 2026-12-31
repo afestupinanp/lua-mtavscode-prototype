@@ -48,7 +48,7 @@ Notes:
 - Package manager is **pnpm** (`pnpm-lock.yaml` + `pnpm-workspace.yaml`); do not add `package-lock.json` or commit `node_modules`. Use `pnpm install` / `pnpm run <script>`.
 - `pnpm test` (`node ./out/test/runTest.js`) has **no test files** in the repo (test dir was removed). Treat compile as the main validation gate. `out/` is gitignored; run `pnpm run compile` before testing in the Extension Development Host or packaging.
 - `pnpm run lint` uses flat config in `eslint.config.js` (ESLint 9); it currently reports only warnings (and exits 0), so it is a safe gate. The legacy `.eslintrc.json` was removed.
-- CI ([.github/workflows/build.yml](.github/workflows/build.yml)) runs on `dev` pushes / releases: installs pnpm via `pnpm/action-setup@v4`, then `pnpm install`, `pnpm run compile`, `pnpm run package --out ./bin/extension.vsix`.
+- CI ([.github/workflows/validate.yml](.github/workflows/validate.yml) and [.github/workflows/build.yml](.github/workflows/build.yml)) pins Node 22 in both workflows, installs pnpm via `pnpm/action-setup@v4`, caches the pnpm store through `actions/setup-node` keyed on `pnpm-lock.yaml` + `pnpm-workspace.yaml`, and runs `pnpm install --frozen-lockfile`. Validate lints on pushes to `dev`/`main` and PRs; Build runs `pnpm run compile` and `pnpm run package --out ./bin/extension.vsix` on `dev` pushes / releases.
 - Extension is activated by `workspaceContains:**/meta.xml|client.lua|server.lua` in `package.json`.
 - `scripts/.env` and `scripts/venv` are untracked local files — never commit secrets or the venv.
 
