@@ -203,7 +203,7 @@
 		"@typescript-eslint/parser": "^8.79.0",
 		"@vscode/vsce": "^3.9.2",
 		"eslint": "^9.39.5",
-		"glob": "^11.1.0",
+		"glob": "^15.0.14",
 		"mocha": "^11.8.2",
 		"typescript": "^5.9.3",
 		"vscode-test": "^1.6.1"
