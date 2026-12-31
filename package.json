@@ -14,16 +14,136 @@
 	"activationEvents": [
 		"workspaceContains:**/meta.xml",
 		"workspaceContains:**/client.lua",
-		"workspaceContains:**/server.lua"
+		"workspaceContains:**/server.lua",
+		"onView:lua-mtavscode.resources"
 	],
 	"main": "./out/extension.js",
 	"contributes": {
+		"viewsContainers": {
+			"activitybar": [
+				{
+					"id": "lua-mtavscode",
+					"title": "Lua MTA",
+					"icon": "media/resources.svg"
+				}
+			]
+		},
+		"views": {
+			"lua-mtavscode": [
+				{
+					"id": "lua-mtavscode.resources",
+					"name": "Resources"
+				}
+			]
+		},
+		"viewsWelcome": [
+			{
+				"view": "lua-mtavscode.resources",
+				"contents": "No MTA:SA server path configured yet.\n[Set MTA server path](command:lua-mtavscode.set-server-path)"
+			}
+		],
 		"commands": [
 			{
 				"command": "lua-mtavscode.scaffold-project",
 				"title": "Lua MTAVScode: Scaffold a new resource"
+			},
+			{
+				"command": "lua-mtavscode.set-server-path",
+				"title": "Lua MTAVScode: Set MTA server path",
+				"icon": "$(folder-opened)"
+			},
+			{
+				"command": "lua-mtavscode.refresh-resources",
+				"title": "Lua MTAVScode: Refresh resources",
+				"icon": "$(refresh)"
+			},
+			{
+				"command": "lua-mtavscode.search-resources",
+				"title": "Lua MTAVScode: Search MTA Community resources",
+				"icon": "$(search)"
+			},
+			{
+				"command": "lua-mtavscode.load-more-resources",
+				"title": "Lua MTAVScode: Load more MTA Community resources"
+			},
+			{
+				"command": "lua-mtavscode.download-resource",
+				"title": "Lua MTAVScode: Download and install resource",
+				"icon": "$(cloud-download)"
+			},
+			{
+				"command": "lua-mtavscode.open-resource",
+				"title": "Lua MTAVScode: Open resource meta.xml"
+			},
+			{
+				"command": "lua-mtavscode.include-resource",
+				"title": "Lua MTAVScode: Include resource in current meta.xml",
+				"icon": "$(link)"
+			},
+			{
+				"command": "lua-mtavscode.reveal-resource",
+				"title": "Lua MTAVScode: Reveal resource in Explorer"
+			},
+			{
+				"command": "lua-mtavscode.delete-resource",
+				"title": "Lua MTAVScode: Delete local resource"
+			},
+			{
+				"command": "lua-mtavscode.open-community-resource",
+				"title": "Lua MTAVScode: Open resource on MTA Community"
 			}
 		],
+		"menus": {
+			"view/title": [
+				{
+					"command": "lua-mtavscode.search-resources",
+					"when": "view == lua-mtavscode.resources",
+					"group": "navigation@1"
+				},
+				{
+					"command": "lua-mtavscode.refresh-resources",
+					"when": "view == lua-mtavscode.resources",
+					"group": "navigation@2"
+				},
+				{
+					"command": "lua-mtavscode.set-server-path",
+					"when": "view == lua-mtavscode.resources",
+					"group": "navigation@3"
+				}
+			],
+			"view/item/context": [
+				{
+					"command": "lua-mtavscode.download-resource",
+					"when": "view == lua-mtavscode.resources && viewItem == communityResource",
+					"group": "inline@1"
+				},
+				{
+					"command": "lua-mtavscode.open-community-resource",
+					"when": "view == lua-mtavscode.resources && viewItem == communityResource",
+					"group": "community@1"
+				},
+				{
+					"command": "lua-mtavscode.reveal-resource",
+					"when": "view == lua-mtavscode.resources && viewItem == localResource",
+					"group": "local@1"
+				},
+				{
+					"command": "lua-mtavscode.include-resource",
+					"when": "view == lua-mtavscode.resources && viewItem == localResource",
+					"group": "local@2"
+				},
+				{
+					"command": "lua-mtavscode.delete-resource",
+					"when": "view == lua-mtavscode.resources && viewItem == localResource",
+					"group": "local@3"
+				},
+				{
+					"command": "lua-mtavscode.reveal-resource",
+					"when": "view == lua-mtavscode.resources && viewItem == localGroup",
+					"group": "local@1"
+				}
+			]
+		},
 		"configuration": {
 			"title": "lua-mtavscode",
 			"properties": {
@@ -42,6 +162,11 @@
 						"client"
 					],
 					"description": "This configuration allows the extension to know which keyword in a file corresponds to a clientsided Lua script."
+				},
+				"lua-mtavscode.mtaServerPath": {
+					"type": "string",
+					"default": "",
+					"description": "Path to the MTA:SA server installation directory (the folder containing mods/deathmatch/resources). Used to list and install local resources."
 				}
 			}
 		},
@@ -64,7 +189,8 @@
 		"watch": "tsc -watch -p ./",
 		"pretest": "npm run compile && npm run lint",
 		"test": "node ./out/test/runTest.js",
-		"generate": "node scripts/generate.js",
+		"generate": "node generatesymbols.js",
+		"crawl": "node crawlsymbols.js",
 		"package": "vsce package",
 		"publish": "vsce publish"
 	},
@@ -78,10 +204,12 @@
 		"@vscode/vsce": "^3.2.2",
 		"eslint": "^9.22.0",
 		"glob": "^11.0.1",
-		"jsdom": "^26.0.0",
 		"mocha": "^11.1.0",
-		"turndown": "^7.2.0",
 		"typescript": "^5.8.2",
 		"vscode-test": "^1.6.1"
+	},
+	"dependencies": {
+		"adm-zip": "^0.7.2",
+		"node-html-parser": "^9.0.25"
 	}
 }

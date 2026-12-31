@@ -1,11 +1,40 @@
+import * as fs from 'fs';
 import * as vscode from 'vscode';
 
 import { MTAClass } from './classes/MTAClass';
 import { MTASymbol } from './classes/MTASymbol';
+import { IncludeInsertion, MetaXmlEditor } from './classes/MetaXmlEditor';
 import Utils from './Utils';
-import { CLIENT_LUA_FILE, CONFIG_CLIENT_KEYWORDS, CONFIG_KEYWORD, CONFIG_SERVER_KEYWORDS, META_XML_FILE, SERVER_LUA_FILE } from './constants';
+import {
+	CLIENT_LUA_FILE,
+	COMMAND_DELETE_RESOURCE,
+	COMMAND_DOWNLOAD_RESOURCE,
+	COMMAND_INCLUDE_RESOURCE,
+	COMMAND_LOAD_MORE_RESOURCES,
+	COMMAND_OPEN_COMMUNITY_RESOURCE,
+	COMMAND_OPEN_RESOURCE,
+	COMMAND_REFRESH_RESOURCES,
+	COMMAND_REVEAL_RESOURCE,
+	COMMAND_SEARCH_RESOURCES,
+	COMMAND_SET_SERVER_PATH,
+	CONFIG_CLIENT_KEYWORDS,
+	CONFIG_KEYWORD,
+	CONFIG_MTA_SERVER_PATH,
+	CONFIG_SERVER_KEYWORDS,
+	META_XML_FILE,
+	MTA_COMMUNITY_BASE_URL,
+	SERVER_LUA_FILE,
+	VIEW_RESOURCES
+} from './constants';
 import SymbolType from './enums/SymbolType';
 import Scriptside from './enums/Scriptside';
+import { MTACommunityClient } from './classes/MTACommunityClient';
+import { MTAResourceProvider } from './classes/MTAResourceProvider';
+import { MTAServer } from './classes/MTAServer';
+import ResourceNodeKind from './enums/ResourceNodeKind';
+import { ResourceInstaller } from './classes/ResourceInstaller';
+import { CommunityResource, CommunitySearchQuery, DownloadTargetOption, LocalResource, LocalResourceGroup } from './types/Resource';
+import { ResourceCategoryOption, ResourceTreeNode } from './types/ResourceTree';
 
 let eventCompletionProvider: vscode.Disposable;
 let structuredCompletionProvider: vscode.Disposable;
@@ -17,6 +46,10 @@ let currentFilePath: string = "";
 
 let globalSymbolList: Record<string, MTASymbol> = {};
 let mtaKeywordList: Record<string, string> = {};
+
+let resourceProvider: MTAResourceProvider;
+let resourceTreeView: vscode.TreeView<ResourceTreeNode>;
+let resourceClient: MTACommunityClient = new MTACommunityClient();
 
 let isProduction: boolean = false;
 
@@ -65,6 +98,7 @@ export function activate(context: vscode.ExtensionContext) {
 
 	registerStructuredProviders(context);
 	registerHoverProvider(context);
+	registerResourceManager(context);
 
 	// watch for configuration changes
 	vscode.workspace.onDidChangeConfiguration(event => {
@@ -81,6 +115,10 @@ export function activate(context: vscode.ExtensionContext) {
 		// reload the allowed keywords.
 		loadClientKeywords(config);
 		loadServerKeywords(config);
+
+		if (event.affectsConfiguration(CONFIG_MTA_SERVER_PATH) && resourceProvider) {
+			resourceProvider.refresh();
+		}
 	});
 
 	// initial load
@@ -112,6 +150,376 @@ export function activate(context: vscode.ExtensionContext) {
 	}
 
 	context.subscriptions.push(vscode.commands.registerCommand(`${CONFIG_KEYWORD}.scaffold-project`, handleScaffoldProject));
+}
+
+/**
+ * Registers the resources activity bar view and its commands.
+ * @param context The current extension context.
+ */
+function registerResourceManager(context: vscode.ExtensionContext): void {
+	resourceProvider = new MTAResourceProvider(resourceClient);
+	resourceTreeView = vscode.window.createTreeView(VIEW_RESOURCES, {treeDataProvider: resourceProvider});
+	resourceProvider.refresh();
+	context.subscriptions.push(resourceTreeView);
+
+	context.subscriptions.push(vscode.commands.registerCommand(COMMAND_SET_SERVER_PATH, handleSetServerPath));
+	context.subscriptions.push(vscode.commands.registerCommand(COMMAND_REFRESH_RESOURCES, () => {
+		resourceProvider.refresh();
+	}));
+	context.subscriptions.push(vscode.commands.registerCommand(COMMAND_SEARCH_RESOURCES, (node?: ResourceTreeNode) => {
+		if (node && node.communityResource) {
+			return;
+		}
+		return handleSearchResources();
+	}));
+	context.subscriptions.push(vscode.commands.registerCommand(COMMAND_LOAD_MORE_RESOURCES, () => {
+		return handleLoadMoreResources();
+	}));
+	context.subscriptions.push(vscode.commands.registerCommand(COMMAND_DOWNLOAD_RESOURCE, (node?: ResourceTreeNode, resource?: CommunityResource) => {
+		const target: CommunityResource | undefined = resource ?? node?.communityResource;
+		if (target) {
+			return handleDownloadResource(target);
+		}
+	}));
+	context.subscriptions.push(vscode.commands.registerCommand(COMMAND_OPEN_RESOURCE, (metaPath?: string) => {
+		if (metaPath) {
+			vscode.window.showTextDocument(vscode.Uri.file(metaPath), {preview: false});
+		}
+	}));
+	context.subscriptions.push(vscode.commands.registerCommand(COMMAND_REVEAL_RESOURCE, (node?: ResourceTreeNode) => {
+		const localResource: LocalResource | undefined = node?.localResource;
+		const targetPath: string | undefined = localResource ? localResource.path : (node?.localGroup ? node.localGroup.path : undefined);
+		if (targetPath) {
+			vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(targetPath));
+		}
+	}));
+	context.subscriptions.push(vscode.commands.registerCommand(COMMAND_DELETE_RESOURCE, (node?: ResourceTreeNode) => {
+		if (node?.localResource) {
+			return handleDeleteResource(node.localResource);
+		}
+	}));
+	context.subscriptions.push(vscode.commands.registerCommand(COMMAND_INCLUDE_RESOURCE, (node?: ResourceTreeNode) => {
+		if (node?.localResource) {
+			return handleIncludeResource(node.localResource);
+		}
+	}));
+	context.subscriptions.push(vscode.commands.registerCommand(COMMAND_OPEN_COMMUNITY_RESOURCE, (resourceId?: number) => {
+		if (resourceId) {
+			const url: string = Utils.buildUrl(MTA_COMMUNITY_BASE_URL, '/index.php', new URLSearchParams({
+				p: 'resources',
+				s: 'details',
+				id: String(resourceId)
+			}));
+			vscode.env.openExternal(vscode.Uri.parse(url));
+		}
+	}));
+}
+
+/**
+ * Prompts the user for the MTA:SA server directory and validates it.
+ */
+async function handleSetServerPath(): Promise<void> {
+	const config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration();
+	const currentPath: string = config.get<string>(CONFIG_MTA_SERVER_PATH) ?? '';
+
+	const selectionAction: string = 'Enter path manually...';
+	const browseAction: string = 'Browse...';
+	const quickPickItems: Array<vscode.QuickPickItem & {action: string}> = [
+		{label: 'Enter path manually...', description: currentPath || 'No path configured', action: selectionAction},
+		{label: 'Browse for MTA server folder...', action: browseAction}
+	];
+	const selected: (vscode.QuickPickItem & {action: string}) | undefined = await vscode.window.showQuickPick(quickPickItems, {
+		title: 'MTA:SA server path',
+		placeHolder: 'Select how to provide the MTA:SA server installation directory'
+	});
+	if (!selected) {
+		return;
+	}
+
+	let serverPath: string | undefined;
+	if (selected.action === browseAction) {
+		const picked: vscode.Uri[] | undefined = await vscode.window.showOpenDialog({
+			canSelectFiles: false,
+			canSelectFolders: true,
+			canSelectMany: false,
+			openLabel: 'Select MTA server folder',
+			title: 'Select the MTA San Andreas server folder (contains mods/deathmatch/resources)'
+		});
+		serverPath = picked && picked.length > 0 ? picked[0].fsPath : undefined;
+	} else {
+		serverPath = await vscode.window.showInputBox({
+			title: 'MTA San Andreas server path',
+			prompt: 'Path to the MTA:SA server directory (contains mods/deathmatch/resources)',
+			value: currentPath,
+			ignoreFocusOut: true,
+			validateInput: (value: string) => {
+				if (!value || !value.trim()) {
+					return 'A server path is required.';
+				}
+				return MTAServer.getServerPaths(value) ? undefined : 'The mods/deathmatch/resources folder was not found under this path.';
+			}
+		});
+	}
+
+	if (!serverPath) {
+		return;
+	}
+
+	const serverPaths = MTAServer.getServerPaths(serverPath);
+	if (!serverPaths) {
+		vscode.window.showErrorMessage(`Invalid MTA server path: ${serverPath}. Expected mods/deathmatch/resources inside it.`);
+		return;
+	}
+
+	await config.update(CONFIG_MTA_SERVER_PATH, serverPaths.serverPath, vscode.ConfigurationTarget.Global);
+	resourceProvider.refresh();
+	vscode.window.showInformationMessage(`MTA server path saved. Resources are loaded from ${serverPaths.resourcesPath}`);
+}
+
+/**
+ * Searches MTA Community resources with interactive prompts.
+ */
+async function handleSearchResources(): Promise<void> {
+	const name: string | undefined = await vscode.window.showInputBox({
+		title: 'Search MTA Community resources',
+		prompt: 'Resource name to search for (leave empty to list all)',
+		ignoreFocusOut: true
+	});
+	if (name === undefined) {
+		return;
+	}
+
+	const categoryOptions: Array<vscode.QuickPickItem & ResourceCategoryOption> = MTAResourceProvider.CATEGORY_OPTIONS.map((option: ResourceCategoryOption) => ({
+		label: option.label,
+		description: option.description,
+		value: option.value
+	}));
+	const category: (vscode.QuickPickItem & ResourceCategoryOption) | undefined = await vscode.window.showQuickPick(categoryOptions, {
+		title: 'MTA Community resource type',
+		placeHolder: 'Select a resource type',
+		ignoreFocusOut: true
+	});
+	if (!category) {
+		return;
+	}
+
+	const query: CommunitySearchQuery = {
+		name: name.trim() || undefined,
+		category: category.value || undefined,
+		page: 1
+	};
+
+	try {
+		await vscode.window.withProgress({
+			location: vscode.ProgressLocation.Notification,
+			title: 'Searching MTA Community resources...',
+			cancellable: false
+		}, () => resourceProvider.searchResources(query));
+		if (resourceProvider.getCommunityResources().length === 0) {
+			vscode.window.showInformationMessage('No resources were found on MTA Community.');
+		}
+	} catch (error) {
+		vscode.window.showErrorMessage(`Failed to search MTA Community resources: ${error instanceof Error ? error.message : String(error)}`);
+	}
+}
+
+/**
+ * Loads more results for the current MTA Community search.
+ */
+async function handleLoadMoreResources(): Promise<void> {
+	try {
+		await vscode.window.withProgress({
+			location: vscode.ProgressLocation.Window,
+			title: 'Loading more resources...'
+		}, () => resourceProvider.loadMoreResources());
+	} catch (error) {
+		vscode.window.showErrorMessage(`Failed to load more resources: ${error instanceof Error ? error.message : String(error)}`);
+	}
+}
+
+/**
+ * Downloads and installs a resource from MTA Community.
+ * @param resource The community resource to download.
+ */
+async function handleDownloadResource(resource: CommunityResource): Promise<void> {
+	const serverPaths = resourceProvider.getServerPaths();
+	if (!serverPaths) {
+		const configure: string | undefined = await vscode.window.showWarningMessage(
+			'Set the MTA:SA server path before downloading resources.',
+			'Set path'
+		);
+		if (configure) {
+			await handleSetServerPath();
+		}
+		return;
+	}
+
+	let enrichedResource: CommunityResource;
+	try {
+		enrichedResource = await vscode.window.withProgress({
+			location: vscode.ProgressLocation.Notification,
+			title: `Fetching ${resource.name} details...`
+		}, () => resourceClient.getResourceDetails({...resource}));
+	} catch (error) {
+		enrichedResource = resource;
+	}
+
+	const targetOptions: Array<DownloadTargetOption> = buildDownloadTargetOptions(serverPaths.resourcesPath, enrichedResource);
+	let selectedTarget: DownloadTargetOption | undefined;
+	if (targetOptions.length === 1) {
+		selectedTarget = targetOptions[0];
+	} else {
+		const options: Array<vscode.QuickPickItem & {option?: DownloadTargetOption}> = targetOptions.map((option: DownloadTargetOption) => ({
+			label: option.label,
+			description: option.description,
+			option: option
+		}));
+		const choice = await vscode.window.showQuickPick(options, {
+			title: `Install ${enrichedResource.name}`,
+			placeHolder: 'Select the destination folder',
+			ignoreFocusOut: true
+		});
+		if (!choice) {
+			return;
+		}
+		selectedTarget = choice.option;
+		if (!selectedTarget) {
+			const folder: vscode.Uri[] | undefined = await vscode.window.showOpenDialog({
+				canSelectFiles: false,
+				canSelectFolders: true,
+				canSelectMany: false,
+				defaultUri: vscode.Uri.file(serverPaths.resourcesPath),
+				openLabel: 'Select destination folder',
+				title: `Choose a folder inside ${serverPaths.resourcesPath}`
+			});
+			if (!folder || folder.length === 0) {
+				return;
+			}
+			selectedTarget = {
+				label: folder[0].fsPath,
+				path: `${folder[0].fsPath}/${enrichedResource.name}`
+			};
+		}
+	}
+
+	const destinationPath: string = selectedTarget.path;
+	if (fs.existsSync(destinationPath)) {
+		const overwrite: string | undefined = await vscode.window.showWarningMessage(
+			`A resource named "${enrichedResource.name}" already exists at ${destinationPath}. Overwrite it?`,
+			{modal: true},
+			'Overwrite'
+		);
+		if (overwrite !== 'Overwrite') {
+			return;
+		}
+	}
+
+	try {
+		await vscode.window.withProgress({
+			location: vscode.ProgressLocation.Notification,
+			title: `Downloading ${enrichedResource.name}...`
+		}, async (progress: vscode.Progress<{message?: string, increment?: number}>) => {
+			progress.report({message: 'Connecting to MTA Community...'});
+			const archive: Buffer = await resourceClient.downloadResource(enrichedResource);
+			progress.report({message: 'Extracting resource...'});
+			ResourceInstaller.install(archive, destinationPath);
+		});
+
+		resourceProvider.refresh();
+		vscode.window.showInformationMessage(`${enrichedResource.name} was installed in ${destinationPath}.`);
+	} catch (error) {
+		vscode.window.showErrorMessage(`Failed to download ${enrichedResource.name}: ${error instanceof Error ? error.message : String(error)}`);
+	}
+}
+
+/**
+ * Builds the possible installation folders for a resource.
+ * @param resourcesPath The configured MTA resources root.
+ * @param resource The resource being installed.
+ */
+function buildDownloadTargetOptions(resourcesPath: string, resource: CommunityResource): Array<DownloadTargetOption> {
+	const categoryFolders: Record<string, string> = {
+		gamemode: '[gamemodes]',
+		map: '[maps]',
+		script: '[gameplay]',
+		misc: '[misc]'
+	};
+	const preferredFolder: string | undefined = resource.category ? categoryFolders[resource.category.toLowerCase()] : undefined;
+	const options: Array<DownloadTargetOption> = [];
+
+	if (preferredFolder) {
+		options.push({
+			label: `Install in ${preferredFolder} (recommended)`,
+			description: `${resourcesPath}/${preferredFolder}/${resource.name}`,
+			path: `${resourcesPath}/${preferredFolder}/${resource.name}`
+		});
+	}
+	options.push({
+		label: 'Install in resources root',
+		description: `${resourcesPath}/${resource.name}`,
+		path: `${resourcesPath}/${resource.name}`
+	});
+	options.push({
+		label: 'Choose another folder...',
+		description: 'Browse for a folder inside the resources directory',
+		path: ''
+	});
+	return options;
+}
+
+/**
+ * Deletes a local resource after confirmation.
+ * @param resource The local resource to delete.
+ */
+async function handleDeleteResource(resource: LocalResource): Promise<void> {
+	const confirm: string | undefined = await vscode.window.showWarningMessage(
+		`Delete the resource "${resource.name}"? This removes the folder and all of its files.`,
+		{modal: true},
+		'Delete'
+	);
+	if (confirm !== 'Delete') {
+		return;
+	}
+
+	ResourceInstaller.remove(resource);
+	resourceProvider.refresh();
+	vscode.window.showInformationMessage(`Resource "${resource.name}" was deleted.`);
+}
+
+/**
+ * Adds an include tag for the selected resource to the current meta.xml document.
+ * @param resource The local resource to include.
+ */
+async function handleIncludeResource(resource: LocalResource): Promise<void> {
+	const editor: vscode.TextEditor | undefined = vscode.window.activeTextEditor;
+	const document: vscode.TextDocument | undefined = editor?.document;
+	if (!document || document.uri.scheme !== 'file' || !MetaXmlEditor.isMetaXmlFile(document.uri.fsPath)) {
+		vscode.window.showWarningMessage('Open the target meta.xml in the editor before including a resource.');
+		return;
+	}
+
+	const content: string = document.getText();
+	if (MetaXmlEditor.isResourceIncluded(content, resource.name)) {
+		vscode.window.showInformationMessage(`Resource "${resource.name}" is already included in ${document.uri.fsPath}.`);
+		return;
+	}
+
+	const insertion: IncludeInsertion | undefined = MetaXmlEditor.getIncludeInsertion(content, resource.name);
+	if (!insertion) {
+		vscode.window.showErrorMessage(`The file ${document.uri.fsPath} does not contain a <meta> block.`);
+		return;
+	}
+
+	const position: vscode.Position = document.positionAt(insertion.offset);
+	const edit: vscode.WorkspaceEdit = new vscode.WorkspaceEdit();
+	edit.insert(document.uri, position, insertion.text);
+	const applied: boolean = await vscode.workspace.applyEdit(edit);
+	if (!applied) {
+		vscode.window.showErrorMessage(`Could not add "${resource.name}" to ${document.uri.fsPath}.`);
+		return;
+	}
+
+	vscode.window.showInformationMessage(`Included "${resource.name}" in ${document.uri.fsPath}.`);
 }
 
 /**

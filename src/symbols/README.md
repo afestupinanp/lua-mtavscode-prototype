@@ -1,17 +1,30 @@
-# Adding symbols
+# Symbol generation
+
 ## How does it work?
 
-There is a script that we can use in order to crawl automatically through the wiki. It will obtain most of the pages, however, there are a few that may require manual intervention as the pages may have multiple code blocks, or simply the scraping script can't get it easily because the page has a different structure.
+`generatesymbols.js` uses [llama.cpp](https://github.com/ggml-org/llama.cpp) (`llama-cli`) to extract structured symbol data from MTA Wiki articles. The wiki formatting is inconsistent between pages, so the script fetches the raw wikitext and asks a local LLM to return a JSON object constrained by a JSON schema matching the format described below.
+
+You need `llama-cli` installed and a GGUF model available. Pass the model with `-hf` (Hugging Face repo) or the `LLAMA_MODEL` environment variable:
 
 ```bash
-npm run generate -- [optional space separated pages]
+pnpm run generate outputChatBox -hf unsloth/gemma-4-E4B-it-GGUF:Q5_K_S
+LLAMA_MODEL=unsloth/gemma-4-E4B-it-GGUF:Q5_K_S pnpm run generate outputChatBox
 ```
 
-You can provide articles for the script to load. If you want it to traverse the wiki do not provide anything for it. See for example:
+You can provide article names or full MTA Wiki URLs. The script processes one article at a time and updates `src/symbols/generated.json` after each one:
 ```bash
-npm run generate outputChatBox createVehicle # Gets only these pages.
-npm run generate # Gets all the pages.
+pnpm run generate outputChatBox -hf unsloth/gemma-4-E4B-it-GGUF:Q5_K_S # Gets only this page.
+pnpm run generate outputChatBox createVehicle -hf unsloth/gemma-4-E4B-it-GGUF:Q5_K_S # Gets these pages.
 ```
+Use `LLAMA_CLI` to point to a different `llama-cli` binary. The raw model output for each run is appended to `src/symbols/llm-output.log` (gitignored) for debugging.
+
+### Why do we do this with an LLM instead of a parser?
+
+I have actually tested this a few years ago when I was creating this project and more inmersed in the MTA resource development. You will run into quite a headache.
+
+The formatting from the wiki completely changes between pages, as in the way the parameters are organized. For example, take a look into [outputChatBox](https://wiki.multitheftauto.com/wiki/outputChatBox?action=edit) and compare the section of the required arguments with other pages. They are not consistent with each other.
+
+A one-size-fits-all is really difficult with this in mind. There would be quite a lot of edge cases and, honestly, I'm very patient person, but I have to work and rest outside of this repo as well haha.
 
 ### Manually adding symbols
 

@@ -1,5 +1,7 @@
 import {readFileSync} from 'fs';
-import {window} from 'vscode';
+import {parse} from 'node-html-parser';
+
+import {TEXT_ELLIPSIS} from './constants';
 
 /**
  * Utils class of the lua-mtavscode extension.
@@ -24,7 +26,49 @@ export default class Utils {
             const data: string = readFileSync(generatedPath, 'utf8');
             return JSON.parse(data);
         } catch (error) {
-            window.showErrorMessage("An error has occurred trying to read the following filepath: " + path);
+            // The import is kept lazy so this utility can also be required outside the VS Code extension host.
+            const vscode = require('vscode');
+            vscode.window.showErrorMessage("An error has occurred trying to read the following filepath: " + path);
         }
+    }
+
+    /**
+     * Builds an absolute URL from a base URL, path and optional search parameters.
+     * @param baseUrl The base URL.
+     * @param path The path, absolute or relative to the base URL.
+     * @param params Optional query parameters.
+     */
+    public static buildUrl(baseUrl: string, path: string, params?: URLSearchParams): string {
+        const url: URL = new URL(path, baseUrl);
+        if (params) {
+            url.search = params.toString();
+        }
+        return url.href;
+    }
+
+    /**
+     * Parses an HTML fragment and returns its plain text content with entities decoded.
+     * @param value The raw HTML.
+     * @returns The text content.
+     */
+    public static htmlToText(value: string): string {
+        if (!value) {
+            return '';
+        }
+        return parse(value).textContent;
+    }
+
+    /**
+     * Truncates a string so it can be displayed in a compact area.
+     * @param value The raw text.
+     * @param maxLength Maximum length of the resulting string.
+     */
+    public static truncateText(value: string, maxLength: number): string {
+        const singleLine = (value ?? '').replace(/\s+/g, ' ').trim();
+        if (singleLine.length <= maxLength) {
+            return singleLine;
+        }
+        const availableLength: number = Math.max(0, maxLength - TEXT_ELLIPSIS.length);
+        return singleLine.substring(0, availableLength).replace(/\s+$/, '') + TEXT_ELLIPSIS;
     }
 }

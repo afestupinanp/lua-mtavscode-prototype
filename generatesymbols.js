@@ -1,393 +1,455 @@
-import { existsSync, readFileSync, writeFileSync } from 'fs';
-import { JSDOM } from 'jsdom';
-import { dirname } from 'path';
+import { spawn } from 'child_process';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'fs';
+import { readFile, rm } from 'fs/promises';
+import { tmpdir } from 'os';
+import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import TurndownService from 'turndown';
-import { gzip } from 'zlib';
-import { createInterface } from 'readline';
+import { randomBytes } from 'crypto';
+import { BASE_URL_WIKI, MODEL_FLAGS, RATE_LIMIT_MS, sleep, toWikiUrl } from './wikiutils.js';
 
-const REGEX_SPLIT = /\w+\s+\w+/g;
-const REGEX_OPTIONAL_PARAMS = /\[([^\]]+)\]/g;
-const WIKI_HREF_REPLACE_REGEX = /href="\/wiki\/(.*?)"/g;
+const MODEL_PATH = process.env.LLAMA_MODEL ?? 'unsloth/gemma-4-E4B-it-GGUF:UD-IQ2_M';
+const LLAMA_CLI_PATH = process.env.LLAMA_CLI ?? 'llama-cli';
+const MAX_ARTICLE_CHARS = 20000;
 
-const NODE_DOCUMENT_POSITION_BEFORE = 2; // Node.DOCUMENT_POSITION_PRECEDING
-const NODE_DOCUMENT_POSITION_AFTER = 4; // Node.DOCUMENT_POSITION_FOLLOWING
+const SYMBOL_TYPES = ['method', 'event'];
+const SCRIPT_SIDES = ['client', 'server', 'shared'];
 
-const BASE_URL_WIKI = 'https://wiki.multitheftauto.com';
-const RATE_LIMIT_MS = 1500;
-const DEPRECATED_URL = '/wiki/Category:Deprecated';
-
-const turndownService = new TurndownService();
-
-/** Simple mapping for the type and availability. */
-const TYPE_AVAILABLE_MAP = {
-    'Shared function': {
-        'type': 'method',
-        'available': 'shared'
+/** JSON schema passed to llama-cli to constrain the generated symbol. */
+const SYMBOL_SCHEMA = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+        name: {
+            type: 'string',
+            description: 'Exact Lua symbol name in lower camelCase, e.g. outputChatBox or onPlayerJoin.'
+        },
+        type: {
+            type: 'string',
+            enum: SYMBOL_TYPES
+        },
+        available: {
+            type: 'string',
+            enum: SCRIPT_SIDES
+        },
+        deprecated: {
+            type: 'boolean'
+        },
+        description: {
+            type: 'string',
+            description: 'Concise Markdown description of the symbol without examples or syntax.'
+        },
+        parameters: {
+            type: 'array',
+            items: {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                    name: {
+                        type: 'string'
+                    },
+                    type: {
+                        type: 'string'
+                    },
+                    value: {
+                        type: 'string'
+                    }
+                },
+                required: ['name', 'type']
+            }
+        },
+        returnType: {
+            type: 'string'
+        },
+        sourceElement: {
+            type: 'string'
+        },
+        cancellable: {
+            type: 'boolean'
+        }
     },
-    'Shared event': {
-        'type': 'event',
-        'available': 'shared'
-    },
-    'Client-side function': {
-        'type': 'method',
-        'available': 'client'
-    },
-    'Client-side event': {
-        'type': 'event',
-        'available': 'client'
-    },
-    'Server-side function': {
-        'type': 'method',
-        'available': 'server'
-    },
-    'Server-side event': {
-        'type': 'event',
-        'available': 'server'
-    }
-}
-
-/** These are all the categories from the Wiki pages. */
-const WIKI_EXTRACT_URLS = {
-    'https://wiki.multitheftauto.com/wiki/Client_Scripting_Functions': 'Client-side function',
-    // 'https://wiki.multitheftauto.com/wiki/Client_Scripting_Events': 'Client-side event',
-    // 'https://wiki.multitheftauto.com/wiki/Server_Scripting_Functions': 'Server-side function',
-    // 'https://wiki.multitheftauto.com/wiki/Server_Scripting_Events': 'Server-side event',
-    // 'https://wiki.multitheftauto.com/wiki/Shared_Scripting_Functions: 'Shared function'
+    required: ['name', 'type', 'available', 'deprecated', 'description', 'parameters']
 };
 
-/** Our results which will be written into a file. */
-let results = {};
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const RAW_OUTPUT_LOG_PATH = join(__dirname, 'src/symbols/llm-output.log');
 
+/** Results that will be saved into src/symbols/generated.json. */
+let results = {};
 
 /**
- * This method extracts the required data from the URL article.
- * @param {string} functionName Function name we are going to extract from the wiki.
- * @return {Object} Returns an object that can be saved into JSON.
+ * Downloads the raw wikitext of a wiki article.
+ * @param {string} url Full wiki URL.
+ * @returns {Promise<string>} Raw wikitext.
  */
-export const getSymbolFromURL = async (functionName) => {
-    const url = `${BASE_URL_WIKI}/wiki/${functionName}`;
-
-    const response = await fetch(url);
-    if (response.status != 200) {
-        return Promise.reject(response);
+const fetchArticle = async (url) => {
+    const rawUrl = new URL(url);
+    rawUrl.searchParams.set('action', 'raw');
+    const response = await fetch(rawUrl, { redirect: 'follow' });
+    if (!response.ok) {
+        throw new Error(`Failed to fetch ${rawUrl}: HTTP ${response.status}`);
     }
-
-    const data = await response?.text();
-    if (!data?.length) {
-        return Promise.reject(data);
+    const text = await response.text();
+    if (!text.trim()) {
+        throw new Error(`Article is empty: ${rawUrl}`);
     }
+    return text;
+};
 
-    const virtualDoc = new JSDOM(data);
-    const querySelectorElement = 'pre.prettyprint';
-    
-    let description = '';
-    let deprecated = false;
+/**
+ * Removes verbose sections that are not useful for symbol extraction.
+ * @param {string} wikitext Raw wikitext.
+ * @returns {string} Reduced wikitext.
+ */
+const reduceArticleText = (wikitext) => {
+    const lines = wikitext.split('\n');
+    const output = [];
+    let skipping = false;
 
-    const type = virtualDoc.window.document.querySelector("[name='headingclass']");
-    const desiredType = type?.getAttribute("data-subcaption");
-    const mainContent = virtualDoc.window.document.querySelector('.mw-parser-output');
-    const categories = virtualDoc.window.document.querySelector('#mw-normal-catlinks');
-    const h2Example = Array.from(virtualDoc.window.document.querySelectorAll('h2')).find((el) => el.textContent == 'Example');
-    
-    let element = mainContent.querySelector(`:scope > ${querySelectorElement}`);
-
-    // Check if server element exists.
-    const serverElements = virtualDoc.window.document.querySelectorAll('.serverHeader');
-    let serverElement = null;
-    const clientElements = virtualDoc.window.document.querySelectorAll('.clientHeader');
-    let clientElement = null;
-
-    if (serverElements?.length) {
-        serverElement = Array.from(serverElements).reduce((acc, current) => {
-            if (current.compareDocumentPosition(h2Example) & NODE_DOCUMENT_POSITION_BEFORE) {
-                acc = current;
-            }
-            return acc;
-        });
-    }
-
-    if (clientElements?.length) {
-        clientElement = Array.from(clientElements).reduce((acc, current) => {
-            if (current.compareDocumentPosition(h2Example) & NODE_DOCUMENT_POSITION_BEFORE) {
-                acc = current;
-            }
-            return acc;
-        });
-    }
-
-
-    // To get the description.
-    Array.from(mainContent.querySelectorAll('p')).forEach(p => {
-        const h2 = mainContent.querySelector('h2');
-        if (h2 && p.compareDocumentPosition(h2) & NODE_DOCUMENT_POSITION_AFTER) {
-            description = description + (p?.innerHTML ?? '');
+    for (const line of lines) {
+        const heading = line.match(/^(={2,})\s*(.*?)\s*\1\s*$/);
+        if (heading && heading[1].length === 2) {
+            const title = heading[2].trim().toLowerCase();
+            skipping = title === 'see also' || title.startsWith('example');
         }
-    });
-
-    if (description?.length) {
-        // Turn the links inside the description to use the wiki base URL
-        description = description.replace(
-            WIKI_HREF_REPLACE_REGEX,
-            `href="${BASE_URL_WIKI}/wiki/$1"`
-        );
-        // Turn it to Markdown so it is interpreted by VSCode correctly.
-        description = turndownService.turndown(description);
+        if (!skipping) {
+            output.push(line);
+        }
     }
 
-    // Check if the event/method is deprecated by checking the categories
-    if (categories && categories.querySelector(`a[href='${DEPRECATED_URL}']`)) {
-        deprecated = true;
+    let cleaned = output.join('\n').trim();
+    if (cleaned.length > MAX_ARTICLE_CHARS) {
+        cleaned = `${cleaned.slice(0, MAX_ARTICLE_CHARS)}\n\n[Article truncated]`;
     }
-
-    const desiredAvailability = TYPE_AVAILABLE_MAP[desiredType];
-    if (desiredAvailability && desiredAvailability?.available == 'shared' && serverElement && clientElement) {
-        element = virtualDoc.window.document.querySelector(`.serverContent ${querySelectorElement}`);
-        description = '_Showing server-side parameters. Client-side may use different parameters, see MTA Wiki for full reference._\n\n' + description;
-    }
-
-    return Promise.resolve({content: element?.textContent?.trim(), type: desiredType, description, deprecated});
-}
+    return cleaned;
+};
 
 /**
- * This method interprets the data from the Wiki and then sets it in an object which
- * can be stringified.
- * @param {string} result Original result, in plaintext format.
- * @returns {Object} Returns an object.
+ * Builds the prompt sent to llama-cli.
+ * @param {string} url Article URL.
+ * @param {string} articleText Raw wikitext.
+ * @returns {string} Prompt.
  */
-export const interpretData = (result, description, deprecated, config) => {
-    const splittedWords = result.match(REGEX_SPLIT);
-    const optionalParams = result.match(REGEX_OPTIONAL_PARAMS); // At max it will only contain 1 item.
-    const interpreted = {};
+const buildPrompt = (url, articleText) => `Extract a single Multi Theft Auto: San Andreas (MTA:SA) Lua symbol from the MTA Wiki article below.
 
-    let functionName = "";
-    console.log(splittedWords);
-    splittedWords.forEach((param, idx) => {
-        // We first split using spaces.
-        const splittedData = param.split(" ");
+Article URL: ${url}
 
-        // first iteration corresponds to the type and function name.
-        if (idx == 0) {
-            functionName = splittedData[1];
-            interpreted[functionName] = {
-                type: splittedData[0],
-                parameters: []
+Raw wikitext:
+<article>
+${articleText}
+</article>
+
+Return only a single JSON object matching the provided JSON schema.
+Rules:
+- "name": the exact Lua symbol name in lower camelCase (e.g. "outputChatBox", events start with "on", e.g. "onPlayerJoin"). Use the name from the syntax/event definition, not the wiki page title.
+- "type": "method" for functions, "event" for events.
+- "available": "client", "server" or "shared", derived from templates/categories such as {{Client function}}, {{Server function}}, {{Server client function}}, {{Client event}} or {{Server event}}.
+- "deprecated": true only when the article marks the symbol as deprecated (e.g. {{deprecated|...}} or a deprecation note), otherwise false.
+- "description": concise Markdown description of what the symbol does, taken from the article introduction. Keep important notes as Markdown bullet points. Do not include examples, syntax signatures, argument descriptions or "See Also". Convert wiki links to Markdown links using ${BASE_URL_WIKI}/wiki/<page> when useful.
+- "parameters": every argument from the syntax signature, in order, including optional arguments. Each item needs "name" and "type"; include "value" (as a string) only when a default value exists (e.g. "false", "0", "nil", "root"). Use [] when there are no parameters.
+- "returnType": methods only; the return type from the syntax signature (e.g. "bool", "string", "table"). Omit for events.
+- "sourceElement": events only; the source element from the Source section (e.g. "root", "resourceRoot", "player"). Omit for methods.
+- "cancellable": events only; true unless the article says the event is not cancellable. Omit for methods.
+- Shared functions may have separate server-side and client-side syntax blocks; use the server-side syntax (which normally has all parameters) for "parameters" and "returnType".
+- Do not include "oop" or any other fields.`;
+
+/**
+ * Runs llama-cli with the prompt and schema, returning its raw output.
+ * @param {string} modelPath Path to the GGUF model.
+ * @param {string} prompt Prompt text.
+ * @returns {Promise<string>} Raw model output.
+ */
+const runLlama = async (modelPath, prompt) => {
+    const outputPath = join(tmpdir(), `mta-symbol-${randomBytes(8).toString('hex')}.json`);
+    const args = [
+        '-hf', modelPath,
+        '-p', prompt,
+        '--json-schema', JSON.stringify(SYMBOL_SCHEMA),
+        '-o', outputPath,
+        '--no-display-prompt',
+        '--simple-io',
+        '-st',
+        '--temp', '0'
+    ];
+
+    try {
+        const { stdout, stderr, code } = await spawnAndCapture(LLAMA_CLI_PATH, args);
+        if (code !== 0) {
+            throw new Error(`llama-cli exited with code ${code}${stderr.trim() ? `: ${stderr.trim()}` : ''}`);
+        }
+        let output = '';
+        if (existsSync(outputPath)) {
+            output = await readFile(outputPath, 'utf8');
+        }
+        return output.trim() || stdout;
+    } finally {
+        await rm(outputPath, { force: true }).catch(() => {});
+    }
+};
+
+/**
+ * Appends the raw model output to the local debug log.
+ * @param {string} url Article URL.
+ * @param {string} rawOutput Raw model output.
+ */
+const appendRawOutputLog = (url, rawOutput) => {
+    const timestamp = new Date().toISOString();
+    const entry = `=== ${timestamp} | ${url} ===\n${rawOutput.trimEnd()}\n\n`;
+    try {
+        appendFileSync(RAW_OUTPUT_LOG_PATH, entry, { encoding: 'utf8' });
+    } catch (error) {
+        console.error(`[GENERAL] Could not write raw output log: ${error.message}`);
+    }
+};
+
+/**
+ * Spawns a process and captures its output.
+ * @param {string} command Command to run.
+ * @param {string[]} args Command arguments.
+ * @returns {Promise<{stdout: string, stderr: string, code: number}>}
+ */
+const spawnAndCapture = (command, args) => new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (data) => { stdout += data; });
+    child.stderr.on('data', (data) => { stderr += data; });
+    child.on('error', (error) => reject(new Error(`Failed to start ${command}: ${error.message}`)));
+    child.on('close', (code) => resolve({ stdout, stderr, code: code ?? 1 }));
+});
+
+/**
+ * Parses the JSON returned by llama-cli.
+ * @param {string} raw Raw model output.
+ * @returns {Object} Parsed object.
+ */
+const parseJsonOutput = (raw) => {
+    const cleaned = raw
+        .replace(/<think>[\s\S]*?<\/think>/gi, '')
+        .replace(/\[Start thinking\][\s\S]*?\[End thinking\]/gi, '')
+        .trim();
+
+    const candidates = [
+        ...Array.from(cleaned.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi), (match) => match[1].trim()).reverse(),
+        cleaned
+    ];
+
+    for (const candidate of candidates) {
+        try {
+            return JSON.parse(candidate);
+        } catch (_error) {
+            // Try to find the last JSON object within this candidate.
+        }
+        const end = candidate.lastIndexOf('}');
+        if (end === -1) {
+            continue;
+        }
+        let start = candidate.lastIndexOf('{', end);
+        while (start !== -1) {
+            try {
+                return JSON.parse(candidate.slice(start, end + 1));
+            } catch (_error) {
+                start = candidate.lastIndexOf('{', start - 1);
             }
-        } else {
-            // The rest are parameter iterations.
-            let param = {
-                type: splittedData[0],
-                name: splittedData[1]
+        }
+    }
+    throw new Error(`Model output is not valid JSON: ${cleaned.slice(0, 200)}`);
+};
+
+/**
+ * Gets a fallback symbol name from the wiki URL or article name.
+ * @param {string} target Wiki URL or article name.
+ * @returns {string} Symbol name.
+ */
+const getFallbackName = (target) => {
+    try {
+        const url = new URL(toWikiUrl(target));
+        const pageName = decodeURIComponent(url.pathname.replace(/^\/wiki\//, ''));
+        return pageName ? pageName.charAt(0).toLowerCase() + pageName.slice(1) : '';
+    } catch (_error) {
+        return target;
+    }
+};
+
+/**
+ * Validates and normalizes the model result to the README symbol schema.
+ * @param {Object} raw Parsed model output.
+ * @param {string} target Wiki URL or article name.
+ * @returns {{name: string, symbol: Object}} Normalized symbol.
+ */
+const normalizeSymbol = (raw, target) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new Error('Model did not return a JSON object.');
+    }
+
+    const fallbackName = getFallbackName(target);
+    const name = String(raw.name ?? '').trim() || fallbackName;
+    if (!name) {
+        throw new Error('Model output is missing a symbol name.');
+    }
+    if (!SYMBOL_TYPES.includes(raw.type)) {
+        throw new Error(`Invalid symbol type: ${raw.type}`);
+    }
+    if (!SCRIPT_SIDES.includes(raw.available)) {
+        throw new Error(`Invalid scriptside availability: ${raw.available}`);
+    }
+
+    const parameters = Array.isArray(raw.parameters) ? raw.parameters
+        .filter((parameter) => parameter && typeof parameter === 'object' && parameter.name && parameter.type)
+        .map((parameter) => {
+            const normalized = {
+                name: String(parameter.name).trim(),
+                type: String(parameter.type).trim()
             };
-            
-            
-            if (optionalParams?.length) {
-                // We get the default values until the next comma, using the parameter we found. This will
-                // include until the "=".
-                const defaultValues = optionalParams[0]?.match(new RegExp(`${splittedData[1]}[^,]*`, 'g')) ?? [];
-                if (defaultValues?.length) {
-                    defaultValues.forEach((defaultValue) => {
-                        if (defaultValue.includes(splittedData[1])) {
-                            const splittedParam = defaultValue.split('=');
-                            // Some articles for some reason lack the default value.
-                            // Maybe report these to MTA devs?
-                            if (splittedParam?.length === 1) {
-                                console.warn(`[${functionName}]: Optional param likely missing default value from the Wiki. To check, and if it is really missing, report this to the devs?`);
-                            } else {
-                                console.log(splittedParam);
-                                param = {
-                                    ...param,
-                                    value: splittedParam[1].replace(/[\[\]\s]+/g, '')
-                                }
-                            }
-
-                        }
-                    });
-                }
+            if (parameter.value !== undefined && parameter.value !== null && String(parameter.value).trim() !== '') {
+                normalized.value = String(parameter.value).trim();
             }
+            return normalized;
+        }) : [];
 
-            // Append the data to the resulting object.
-            interpreted[functionName] = {
-                ...interpreted[functionName],
-                parameters: [
-                    ...interpreted[functionName]?.parameters,
-                    param
-                ]
-            }
-        }
-    });
-    
-    // Append the config to the resulting object.
-    interpreted[functionName] = {
-        ...interpreted[functionName],
-        ...config,
-        description,
-        deprecated
-    }
-
-    return interpreted;
-}
-
-/**
- * This method appends the data into our results.
- * @param {Object} result Result data that we have generated
- */
-const appendToResults = (result) => {
-    const config = TYPE_AVAILABLE_MAP[result?.type] ?? {};
-    let interpreted = interpretData(result?.content, result?.description, result?.deprecated, config);
-
-    results = {
-        ...results,
-        ...interpreted,
+    const symbol = {
+        description: String(raw.description ?? '').trim()
     };
-}
 
-/**
- * This method just sleeps... yeah.
- * @param {number} ms Miliseconds to sleep for.
- * @returns {Promise} Returns a promise, but it's not used.
- */
-const sleep = (ms) => {
-    return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-/**
- * This is the main method that generates the data into an output JSON file. Iterates over the categories
- * and for each article, makes a request to get all the associated wiki information.
- * @returns {Promise} Returns a resolved promise.
- */
-const generateData = async (functionName = null) => {
-    const generateFromCategories = async () => {
-        const urls = Object.entries(WIKI_EXTRACT_URLS);
-
-        for (const [wikiUrl] of urls) {
-            const response = await fetch(wikiUrl);
-            const data = await response?.text();
-            if (!data) {
-                console.log(`[${wikiUrl}]: no data found.`);
-                return Promise.reject('No data.');
-            }
-            
-            const domData = new JSDOM(data);
-            const linkLists = domData.window.document.querySelectorAll("h2 + ul:not([class])");
-            const linkListCount = linkLists?.length;
-            let currentListLinkCount = 0;
-            for (const ulList of linkLists) {
-                currentListLinkCount++;
-                const links = ulList.querySelectorAll('a:not(:has(span))');
-                const linkCount = links?.length ?? 0;
-                let count = 0;
-                console.log(`[${wikiUrl}] Starting list ${currentListLinkCount}/${linkListCount}`);
-                for (const link of links) {
-                    count++;
-                    const response = await generate(link?.textContent, wikiUrl);
-                    if (response) {
-                        console.log(`[${wikiUrl}] Done. Result appended to results array. Current: ${count}/${linkCount}`);
-                        // To avoid rate limits.
-                        await sleep(RATE_LIMIT_MS);
-                    }
-                }
-                console.log(`[${wikiUrl}] List complete. Current: ${currentListLinkCount}/${linkListCount}`);
-            }
+    if (raw.type === 'method') {
+        const returnType = String(raw.returnType ?? '').trim();
+        if (returnType) {
+            symbol.returnType = returnType;
         }
     }
 
-    const generate = async (name, wikiUrl = null) => {
-        console.log(`[${wikiUrl ?? name}] Interpreting ${name}`);
-        if (name in results) {
-            const message = `[${wikiUrl ?? name}] ${name} is already in main array of results. Skipping.`;
-            console.log(message);
-            return Promise.resolve(false);
+    symbol.parameters = parameters;
+    symbol.type = raw.type;
+    symbol.available = raw.available;
+    symbol.deprecated = Boolean(raw.deprecated);
+
+    if (raw.type === 'event') {
+        const sourceElement = String(raw.sourceElement ?? '').trim();
+        if (sourceElement) {
+            symbol.sourceElement = sourceElement;
         }
-
-        const uninterpreted = await getSymbolFromURL(name);
-        appendToResults(uninterpreted);
-        return Promise.resolve(true);
+        symbol.cancellable = typeof raw.cancellable === 'boolean' ? raw.cancellable : true;
     }
 
-    if (functionName) {
-        await generate(functionName);
-    } else {
-        await generateFromCategories();
-    }
-
-    writeFile();
-    return Promise.resolve(results);
-}
+    return { name, symbol };
+};
 
 /**
- * This method writes into the disk the results.
+ * Loads already generated symbols.
+ * @returns {Object} Existing symbols.
  */
-const writeFile = (name = 'generated') => {
+const loadResults = () => {
+    const pathNameJson = `${__dirname}/src/symbols/generated.json`;
+    if (!existsSync(pathNameJson)) {
+        return {};
+    }
+    try {
+        return JSON.parse(readFileSync(pathNameJson, 'utf8'));
+    } catch (error) {
+        throw new Error(`Could not parse ${pathNameJson}: ${error.message}`);
+    }
+};
+
+/**
+ * Writes results to disk.
+ * @param {string} name Output filename without extension.
+ */
+const writeResults = (name = 'generated') => {
     const pathNameJson = `${__dirname}/src/symbols/${name}.json`;
-    const fileConfig = {
-        encoding: 'utf8'
-    };
-    const stringified = JSON.stringify(results);
-    console.log(`[GENERAL] Writing to ${pathNameJson}`);
-    writeFileSync(pathNameJson, stringified, fileConfig);
-
-    const current = Date.now();
-    const value = (current - startTime) / 1000;
-    console.log(`[GENERAL] Done. Process took ${value.toFixed(2)} seconds.`);
-}
-
-// Output the current data in results if interrupted.
-process.on('SIGINT', () => {
-    console.log('[GENERAL] Interrupt signal received.');
-    writeFile('unfinished');
-    process.exit(1);
-});
-
-process.on("uncaughtException", (error) => {
-    console.error('[GENERAL] Uncaught exception');
-    console.error(`[GENERAL] ${error}`);
-    console.error(error.stack);
-    writeFile('unfinished');
-    process.exit(1);
-});
-
-
-const stdInterface = createInterface({
-    input: process.stdin,
-    output: process.stdout
-})
-
-// Track time used.
-const startTime = Date.now();
+    writeFileSync(pathNameJson, JSON.stringify(results), { encoding: 'utf8' });
+    console.log(`[GENERAL] Wrote ${pathNameJson}`);
+};
 
 /**
- * Main entry function.
- * @param {string|null} answer 
+ * Parses CLI arguments.
+ * @param {string[]} argv Arguments.
+ * @returns {{modelPath: string, targets: string[]}} Parsed arguments.
  */
-const main = (answer) => {
-    if (answer.toLowerCase() == 'yes' || answer == 'y' || !answer) {
-        let pathNameJson = `${__dirname}/src/symbols/generated.json`;
-        if (!existsSync(pathNameJson)) {
-            pathNameJson = `${__dirname}/src/symbols/unfinished.json`;
-            if (!existsSync(pathNameJson)) {
-                pathNameJson = null;
-            }
-        }
+const parseCliArgs = (argv) => {
+    const envModel = process.env.LLAMA_MODEL ?? MODEL_PATH;
+    let modelPath = envModel;
+    const targets = [];
 
-        if (pathNameJson) {
-            const stream = readFileSync(pathNameJson, 'utf8');
-            results = JSON.parse(stream);
+    for (let index = 0; index < argv.length; index++) {
+        const arg = argv[index];
+        if (MODEL_FLAGS.includes(arg)) {
+            modelPath = argv[++index];
+            if (!modelPath) {
+                throw new Error(`Missing value for ${arg}.`);
+            }
+        } else if (arg === '--help' || arg === '-h') {
+            targets.push('--help');
+        } else if (arg.startsWith('-')) {
+            throw new Error(`Unknown option: ${arg}`);
+        } else {
+            targets.push(arg);
         }
     }
-    console.clear();
-    generateData();
-}
-
-console.clear();
-console.log(`[GENERAL] Process started`);
-stdInterface.question(`[GENERAL] Would you like to start the process from scratch, or load the existing JSON? (Y/n): `, main);
-
+    return { modelPath, targets };
+};
 
 /**
- * TODO: pages to review - these ones have a different structure, or have two code sections.
- * https://wiki.multitheftauto.com/wiki/OutputChatBox
- * https://wiki.multitheftauto.com/wiki/ProcessLineOfSight
- * 
+ * Prints usage information.
  */
+const printUsage = () => {
+    console.log('Usage: node generatesymbols.js <wiki-url-or-article> [more articles...] [-hf <user>/<model>[:quant]]');
+    console.log('Example: npm run generate -- outputChatBox');
+    console.log(`Model can also be set with the LLAMA_MODEL environment variable (default: ${MODEL_PATH}).`);
+    console.log('Raw LLM output is appended to src/symbols/llm-output.log.');
+};
+
+/**
+ * Main entrypoint.
+ */
+const main = async () => {
+    const { modelPath, targets } = parseCliArgs(process.argv.slice(2));
+    if (!targets.length || targets.includes('--help')) {
+        printUsage();
+        process.exit(targets.includes('--help') ? 0 : 1);
+    }
+
+    results = loadResults();
+    const startTime = Date.now();
+
+    for (let index = 0; index < targets.length; index++) {
+        const target = targets[index];
+        const url = toWikiUrl(target);
+        console.log(`[GENERAL] Processing ${url}`);
+
+        const article = await fetchArticle(url);
+        const articleText = reduceArticleText(article);
+        console.log(`[GENERAL] Fetched ${article.length} chars (${articleText.length} after cleanup).`);
+
+        console.log(`[GENERAL] Running ${LLAMA_CLI_PATH} with model ${modelPath}...`);
+        const rawOutput = await runLlama(modelPath, buildPrompt(url, articleText));
+        appendRawOutputLog(url, rawOutput);
+        const parsed = parseJsonOutput(rawOutput);
+        const { name, symbol } = normalizeSymbol(parsed, target);
+
+        results[name] = symbol;
+        writeResults('generated');
+        console.log(`[GENERAL] Added "${name}" (${symbol.type}, ${symbol.available}).`);
+
+        if (index < targets.length - 1) {
+            await sleep(RATE_LIMIT_MS);
+        }
+    }
+
+    const seconds = (Date.now() - startTime) / 1000;
+    console.log(`[GENERAL] Done. Process took ${seconds.toFixed(2)} seconds.`);
+};
+
+process.on('SIGINT', () => {
+    console.log('\n[GENERAL] Interrupt signal received.');
+    if (Object.keys(results).length) {
+        writeResults('unfinished');
+    }
+    process.exit(1);
+});
+
+main().catch((error) => {
+    console.error(`[GENERAL] Error: ${error.message}`);
+    process.exitCode = 1;
+});

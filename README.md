@@ -32,14 +32,26 @@ The extension also provides snippets for the meta.xml file.
 
 This extension adds the ability to scaffold a resource from the get go, simply call the respective command (`Lua MTAVScode: Scaffold a new resource`) and you will be able to generate a simple project from the get go. If you also have git configured, you can also create a new repository from the same command.
 
+### Resource manager
+
+The extension adds a **Lua MTA** activity bar view that manages resources for a local MTA:SA server installation:
+
+1. Set the MTA:SA server path (the directory that contains `mods/deathmatch/resources`). The extension validates the path and saves it in `lua-mtavscode.mtaServerPath`.
+2. Browse the local resources found under that folder. Directories are shown as resource groups (for example `[gamemodes]`, `[gameplay]`) and every folder containing a `meta.xml` is listed as a resource with its info, with actions to open `meta.xml`, reveal in the OS file manager and delete it.
+3. Search and browse downloadable resources from the [MTA Community](https://community.multitheftauto.com) website, load more pages of results, open a resource page in the browser, and download/install a resource directly into the local resources folder.
+4. Right-click a local resource and choose **Include resource in current meta.xml** to add an `<include resource="..." />` tag to the `meta.xml` open in the editor.
+
+Downloaded archives are extracted in a temporary directory, validated (including against unsafe paths) and then moved to the selected destination under `mods/deathmatch/resources`.
+
 ## Settings
 
 The extension has the following settings:
 
 * ``lua-mtavscode.serverSideFileKeywords``: This setting allows the extension to scan the filename to determine if it belongs to a serverside script. It's an array of strings, and by default, it has the following: ``_s, server``.
 * ``lua-mtavscode.clientSideFileKeywords``: This setting allows the extension to scan the filename to determine if it belongs to a clientside script. It's an array of strings, and by default, it has the following: ``_c, client``.
+* ``lua-mtavscode.mtaServerPath``: Path to the MTA:SA server installation directory (the folder containing ``mods/deathmatch/resources``). Used to list local resources and to install resources downloaded from the MTA Community website. Can be set from the resources view or configured manually.
 
 ## Generation script
-The wiki is crawled and scraped with a script that allows to get the information out of the pages. This script is still in development and this is perhaps the most difficult part because the pages in the wiki are not totally coherent with each other (e.g: the title of the section where the syntax of the function is can be called "Syntax" or "Parameters", the note headers in the code can be either in one line or multiple, some pages have TODOs in it and/or other issues). The script is not yet fully perfect, so the output can vary from perfect to bad.
+The wiki pages are parsed with [`generatesymbols.js`](./generatesymbols.js), which uses `llama-cli` (from [llama.cpp](https://github.com/ggml-org/llama.cpp)) and a local GGUF model to extract structured symbol data from the inconsistent wiki formatting. Raw model output is logged to the gitignored `src/symbols/llm-output.log` for debugging. See [src/symbols/README.md](./src/symbols/README.md) for usage details.
 
 To add symbols manually, or to debug the script, [please see here.](https://github.com/afestupinanp/lua-mtavscode-prototype/tree/dev/src/symbols#readme)

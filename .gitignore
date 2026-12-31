@@ -2,3 +2,8 @@ out
 node_modules
 .vscode-test/
 *.vsix
+
+# Local llama-cli raw output log
+src/symbols/llm-output.log
+src/symbols/crawl-list.txt
+src/symbols/unfinished.json
