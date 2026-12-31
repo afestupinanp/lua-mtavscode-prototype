@@ -21,22 +21,30 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
+        with:
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
         working-directory: .
-        run: npm install
+        run: pnpm install
 
       - name: Build extension
         working-directory: .
-        run: npm run compile
+        run: pnpm run compile
 
       - name: Generate VSCode extension file
         working-directory: .
         run: |
           mkdir bin
-          npm run package -- --out ./bin/extension.vsix
+          pnpm run package --out ./bin/extension.vsix
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

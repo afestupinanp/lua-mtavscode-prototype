@@ -46,7 +46,7 @@ Notes:
 - Package manager is **pnpm** (`pnpm-lock.yaml` + `pnpm-workspace.yaml`); do not add `package-lock.json` or commit `node_modules`. Use `pnpm install` / `pnpm run <script>`.
 - `pnpm test` (`node ./out/test/runTest.js`) has **no test files** in the repo (test dir was removed). Treat compile as the main validation gate. `out/` is gitignored; run `pnpm run compile` before testing in the Extension Development Host or packaging.
 - `pnpm run lint` currently **fails**: ESLint 9 requires `eslint.config.js`, but only `.eslintrc.json` exists. Don't fix unless asked.
-- CI ([.github/workflows/build.yml](.github/workflows/build.yml)) runs on `dev` pushes / releases: `npm install`, `npm run compile`, `vsce package` — it still uses `npm` commands and does not read `pnpm-lock.yaml`.
+- CI ([.github/workflows/build.yml](.github/workflows/build.yml)) runs on `dev` pushes / releases: installs pnpm via `pnpm/action-setup@v4`, then `pnpm install`, `pnpm run compile`, `pnpm run package --out ./bin/extension.vsix`.
 - Extension is activated by `workspaceContains:**/meta.xml|client.lua|server.lua` in `package.json`.
 - `scripts/.env` and `scripts/venv` are untracked local files — never commit secrets or the venv.
 
