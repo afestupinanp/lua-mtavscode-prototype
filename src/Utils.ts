@@ -2,11 +2,53 @@ import {readFileSync, statSync} from 'fs';
 import {parse} from 'node-html-parser';
 
 import {TEXT_ELLIPSIS} from './constants';
+import {ReportedIssue} from './types/ReportedIssue';
 
 /**
  * Utils class of the lua-mtavscode extension.
  */
 export default class Utils {
+    /** Issues already reported to the user, grouped by the key they belong to. */
+    private static reportedIssues: Map<string, Set<string>> = new Map();
+
+    /**
+     * Reports issues to the user, skipping ones already reported for the same key.
+     * @param key The key the issues belong to (for example a file path).
+     * @param issues The issues found during the current run.
+     */
+    public static reportIssues(key: string, issues: Array<ReportedIssue>): void {
+        const previous: Set<string> = Utils.reportedIssues.get(key) ?? new Set();
+        const current: Set<string> = new Set();
+        const newIssues: Array<ReportedIssue> = [];
+
+        for (const issue of issues) {
+            current.add(issue.message);
+            if (!previous.has(issue.message)) {
+                newIssues.push(issue);
+            }
+        }
+
+        if (current.size > 0) {
+            Utils.reportedIssues.set(key, current);
+        } else {
+            Utils.reportedIssues.delete(key);
+        }
+
+        if (newIssues.length === 0) {
+            return;
+        }
+
+        // The import is kept lazy so this utility can also be required outside the VS Code extension host.
+        const vscode = require('vscode');
+        for (const issue of newIssues) {
+            if (issue.isError) {
+                vscode.window.showErrorMessage(issue.message);
+            } else {
+                vscode.window.showWarningMessage(issue.message);
+            }
+        }
+    }
+
     /**
      * Allows to convert a string's first letter to uppercase.
      * @param str 

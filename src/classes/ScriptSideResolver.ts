@@ -12,6 +12,7 @@ import {
     META_XML_SCRIPT_TYPE_ATTRIBUTE
 } from '../constants';
 import Scriptside from '../enums/Scriptside';
+import { ReportedIssue } from '../types/ReportedIssue';
 import { ScriptSideMap } from '../types/ScriptSideMap';
 import { ScriptSideScanOptions } from '../types/ScriptSideScanOptions';
 import Utils from '../Utils';
@@ -203,7 +204,11 @@ export class ScriptSideResolver {
         let content: string;
         try {
             content = fs.readFileSync(metaPath, 'utf8');
-        } catch {
+        } catch (error) {
+            Utils.reportIssues(metaPath, [{
+                message: `Could not read ${metaPath} to detect the scriptside: ${error instanceof Error ? error.message : String(error)}`,
+                isError: true
+            }]);
             return;
         }
 
@@ -216,15 +221,29 @@ export class ScriptSideResolver {
             ? metaNode.$children[META_XML_SCRIPT_TAG]
             : [];
 
+        const issues: Array<ReportedIssue> = [];
         for (const scriptNode of scriptNodes) {
             const attributes: Record<string, string> = scriptNode.$ ?? {};
             const src: string = attributes[META_XML_SCRIPT_SRC_ATTRIBUTE];
             const type: string = (attributes[META_XML_SCRIPT_TYPE_ATTRIBUTE] ?? '').trim().toLowerCase();
-            if (!src || !VALID_SCRIPT_SIDES.has(type)) {
+            if (!src) {
+                issues.push({
+                    message: `Could not detect the scriptside of a <${META_XML_SCRIPT_TAG}> tag in ${metaPath}: missing "${META_XML_SCRIPT_SRC_ATTRIBUTE}" attribute.`,
+                    isError: false
+                });
+                continue;
+            }
+            if (!VALID_SCRIPT_SIDES.has(type)) {
+                issues.push({
+                    message: `Could not detect the scriptside of "${src}" in ${metaPath}: invalid "${META_XML_SCRIPT_TYPE_ATTRIBUTE}" value "${type}".`,
+                    isError: false
+                });
                 continue;
             }
             this.registerScript(resourcePath, src, type);
         }
+
+        Utils.reportIssues(metaPath, issues);
     }
 
     /**
