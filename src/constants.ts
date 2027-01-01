@@ -113,9 +113,5 @@ export const META_XML_FILE = `<meta>
 	<info author="{author}" description="{description}" name="{name}" type="{resourceType}" />
 	<script src="server.lua" type="server" />
 	<script src="client.lua" type="client" />
-	<script src="shared.lua" type="shared" />
 </meta>
 `;
-
-// k2 digital
-// clientes nacionales
