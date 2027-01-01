@@ -34,6 +34,8 @@ This extension adds the ability to scaffold a resource from the get go, simply c
 
 ### Resource manager
 
+https://github.com/user-attachments/assets/56ecc64f-30cf-4ef5-ab87-0dff036a755b
+
 The extension adds a **Lua MTA** activity bar view that manages resources for a local MTA:SA server installation:
 
 1. Set the MTA:SA server path (the directory that contains `mods/deathmatch/resources`). The extension validates the path and saves it in `lua-mtavscode.mtaServerPath`.
