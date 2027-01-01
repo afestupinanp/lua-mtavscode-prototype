@@ -11,9 +11,13 @@ permissions:
   contents: read
 
 jobs:
-  lint:
-    name: Lint
+  build:
+    name: Build extension
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
 
     steps:
       - name: Checkout
@@ -39,77 +43,21 @@ jobs:
       - name: Lint
         run: pnpm run lint
 
-  test:
-    name: Test
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 11
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            pnpm-workspace.yaml
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
       - name: Run tests
         run: pnpm test
 
-  build:
-    name: Build extension
-    runs-on: ubuntu-latest
-    needs: [lint, test]
-    if: github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 11
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            pnpm-workspace.yaml
-
-      - name: Install dependencies
-        working-directory: .
-        run: pnpm install --frozen-lockfile
-
       - name: Build extension
-        working-directory: .
+        if: github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
         run: pnpm run compile
 
       - name: Generate VSCode extension file
-        working-directory: .
+        if: github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
         run: |
           mkdir bin
           pnpm run package --out ./bin/extension.vsix
 
       - name: Upload artifacts
+        if: github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
         uses: actions/upload-artifact@v4
         with:
           name: results
