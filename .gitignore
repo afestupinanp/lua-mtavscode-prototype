@@ -7,3 +7,4 @@ node_modules
 src/symbols/llm-output.log
 src/symbols/crawl-list.txt
 src/symbols/unfinished.json
+**/.env

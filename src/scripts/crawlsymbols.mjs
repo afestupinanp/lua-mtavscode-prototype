@@ -44,7 +44,7 @@ const SYMBOL_TEMPLATE_PATTERN = /^Template:(Client|Server|Server client|Shared|H
 const TITLES_PER_QUERY = 50;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const PROJECT_ROOT = join(__dirname, '..');
+const PROJECT_ROOT = join(__dirname, '..', '..');
 const SYMBOLS_DIR = join(PROJECT_ROOT, 'src/symbols');
 const GENERATE_SYMBOLS_PATH = join(__dirname, 'generatesymbols.mjs');
 const GENERATED_PATH = join(SYMBOLS_DIR, 'generated.json');
@@ -405,7 +405,7 @@ const parseCliArgs = (argv) => {
  * Prints usage information.
  */
 const printUsage = () => {
-    console.log('Usage: node scripts/crawlsymbols.mjs [seed-page-or-url ...] [-hf <user>/<model>[:quant]] [--fresh] [--dry-run] [--resume]');
+    console.log('Usage: node src/scripts/crawlsymbols.mjs [seed-page-or-url ...] [-hf <user>/<model>[:quant]] [--fresh] [--dry-run] [--resume]');
     console.log(`Default seed pages: ${DEFAULT_SEED_PAGES.join(', ')}`);
     console.log('Crawls every symbol linked from the seed pages, skipping symbols already in generated.json.');
     console.log('  --fresh    crawl every linked article again, even when its symbol already exists');

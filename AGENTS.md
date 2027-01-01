@@ -29,9 +29,9 @@ VS Code extension providing IntelliSense-like autocomplete, hover docs, snippets
 | `src/symbols/generated.json` | Symbol database (≥1000 methods/events), relative paths resolved from `out/` at runtime |
 | `src/symbols/mta-keywords.json` | Keyword hover docs (`root`, `source`, `localPlayer`, ...) |
 | `src/snippets/*.json` | Lua and XML snippets referenced from `package.json` `contributes.snippets` |
-| `scripts/generatesymbols.mjs` | Wiki extractor using `llama-cli` (`-hf <repo>`) with a JSON schema. ESM, appends raw model output to gitignored `src/symbols/llm-output.log` |
-| `scripts/crawlsymbols.mjs` | Crawls MTA Wiki listing pages and runs `generatesymbols.mjs` for each discovered symbol |
-| `scripts/wikiutils.mjs` | Shared wiki helpers used by the generation scripts |
+| `src/scripts/generatesymbols.mjs` | Wiki extractor using `llama-cli` (`-hf <repo>`) with a JSON schema. ESM, appends raw model output to gitignored `src/symbols/llm-output.log` |
+| `src/scripts/crawlsymbols.mjs` | Crawls MTA Wiki listing pages and runs `generatesymbols.mjs` for each discovered symbol |
+| `src/scripts/wikiutils.mjs` | Shared wiki helpers used by the generation scripts |
 | `out/` | Compiled output (gitignored, do not edit by hand) |
 
 ## Common commands
@@ -50,7 +50,7 @@ Notes:
 - `pnpm run lint` uses flat config in `eslint.config.js` (ESLint 9); it currently reports only warnings (and exits 0), so it is a safe gate. The legacy `.eslintrc.json` was removed.
 - CI ([.github/workflows/validate.yml](.github/workflows/validate.yml) and [.github/workflows/build.yml](.github/workflows/build.yml)) pins Node 22 in both workflows, installs pnpm via `pnpm/action-setup@v4`, caches the pnpm store through `actions/setup-node` keyed on `pnpm-lock.yaml` + `pnpm-workspace.yaml`, and runs `pnpm install --frozen-lockfile`. Validate lints on pushes to `dev`/`main` and PRs; Build runs `pnpm run compile` and `pnpm run package --out ./bin/extension.vsix` on `dev` pushes / releases.
 - Extension is activated by `workspaceContains:**/meta.xml|client.lua|server.lua` in `package.json`.
-- `scripts/.env` and `scripts/venv` are untracked local files — never commit secrets or the venv.
+- `src/scripts/.env` and `src/scripts/venv` are untracked local files — never commit secrets or the venv.
 
 ## Code patterns & conventions
 

@@ -71,7 +71,7 @@ const SYMBOL_SCHEMA = {
 };
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const PROJECT_ROOT = join(__dirname, '..');
+const PROJECT_ROOT = join(__dirname, '..', '..');
 const SYMBOLS_DIR = join(PROJECT_ROOT, 'src/symbols');
 const RAW_OUTPUT_LOG_PATH = join(SYMBOLS_DIR, 'llm-output.log');
 
@@ -396,7 +396,7 @@ const parseCliArgs = (argv) => {
  * Prints usage information.
  */
 const printUsage = () => {
-    console.log('Usage: node scripts/generatesymbols.mjs <wiki-url-or-article> [more articles...] [-hf <user>/<model>[:quant]]');
+    console.log('Usage: node src/scripts/generatesymbols.mjs <wiki-url-or-article> [more articles...] [-hf <user>/<model>[:quant]]');
     console.log('Example: pnpm run generate -- outputChatBox');
     console.log(`Model can also be set with the LLAMA_MODEL environment variable (default: ${MODEL_PATH}).`);
     console.log('Raw LLM output is appended to src/symbols/llm-output.log.');

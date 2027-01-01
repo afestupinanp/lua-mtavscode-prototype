@@ -12,4 +12,4 @@ vsc-extension-quickstart.md
 AGENTS.md
 *.gguf
 *.log
-scripts/**
+src/scripts/**
