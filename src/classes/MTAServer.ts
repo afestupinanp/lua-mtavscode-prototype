@@ -3,6 +3,7 @@ import * as path from 'path';
 
 import { MTA_RESOURCES_PATH_SEGMENTS, TILDE_PREFIX_LENGTH } from '../constants';
 import { LocalResource, LocalResourceGroup, LocalResourceInfo, MTAServerPaths } from '../types/Resource';
+import Utils from '../Utils';
 
 /**
  * Resolves and scans a local MTA:SA server installation.
@@ -44,23 +45,11 @@ export class MTAServer {
 
         const resolvedServerPath: string = path.resolve(MTAServer.expandHome(serverPath.trim()));
         const resourcesPath: string = path.join(resolvedServerPath, ...MTA_RESOURCES_PATH_SEGMENTS);
-        if (!MTAServer.isDirectory(resourcesPath)) {
+        if (!Utils.isDirectory(resourcesPath)) {
             return undefined;
         }
 
         return {serverPath: resolvedServerPath, resourcesPath};
-    }
-
-    /**
-     * Checks whether a path exists and is a directory.
-     * @param value The path to inspect.
-     */
-    public static isDirectory(value: string): boolean {
-        try {
-            return fs.statSync(value).isDirectory();
-        } catch {
-            return false;
-        }
     }
 
     /**
@@ -163,7 +152,7 @@ export class MTAServer {
     private static scanGroup(groupPath: string, groupName: string): LocalResourceGroup {
         const group: LocalResourceGroup = {name: groupName, path: groupPath, groups: [], resources: []};
 
-        if (!MTAServer.isDirectory(groupPath)) {
+        if (!Utils.isDirectory(groupPath)) {
             return group;
         }
 
@@ -181,7 +170,7 @@ export class MTAServer {
 
             const childPath: string = path.join(groupPath, entry.name);
             const metaPath: string = path.join(childPath, 'meta.xml');
-            if (MTAServer.isFile(metaPath)) {
+            if (Utils.isFile(metaPath)) {
                 const info: LocalResourceInfo = MTAServer.readResourceInfo(childPath, metaPath);
                 const resource: LocalResource = {
                     name: entry.name,
@@ -201,17 +190,5 @@ export class MTAServer {
         group.groups.sort((a, b) => a.name.localeCompare(b.name));
         group.resources.sort((a, b) => a.name.localeCompare(b.name));
         return group;
-    }
-
-    /**
-     * Checks whether a path exists and is a file.
-     * @param value The path to inspect.
-     */
-    private static isFile(value: string): boolean {
-        try {
-            return fs.statSync(value).isFile();
-        } catch {
-            return false;
-        }
     }
 }

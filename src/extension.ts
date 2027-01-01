@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { MTAClass } from './classes/MTAClass';
 import { MTASymbol } from './classes/MTASymbol';
 import { IncludeInsertion, MetaXmlEditor } from './classes/MetaXmlEditor';
+import { ScriptSideResolver } from './classes/ScriptSideResolver';
 import Utils from './Utils';
 import {
 	CLIENT_LUA_FILE,
@@ -17,11 +18,14 @@ import {
 	COMMAND_REVEAL_RESOURCE,
 	COMMAND_SEARCH_RESOURCES,
 	COMMAND_SET_SERVER_PATH,
-	CONFIG_CLIENT_KEYWORDS,
+	CONFIG_IGNORED_FOLDERS,
 	CONFIG_KEYWORD,
 	CONFIG_MTA_SERVER_PATH,
-	CONFIG_SERVER_KEYWORDS,
+	CONFIG_USE_GITIGNORE,
+	GITIGNORE_FILE_NAME,
 	META_XML_FILE,
+	META_XML_FILE_NAME,
+	META_XML_REFRESH_DEBOUNCE_MS,
 	MTA_COMMUNITY_BASE_URL,
 	SERVER_LUA_FILE,
 	VIEW_RESOURCES
@@ -39,10 +43,11 @@ import { ResourceCategoryOption, ResourceTreeNode } from './types/ResourceTree';
 let eventCompletionProvider: vscode.Disposable;
 let structuredCompletionProvider: vscode.Disposable;
 
-let clientKeywords: Array<string> = [];
-let serverKeywords: Array<string> = [];
 let scriptSide: string = "";
 let currentFilePath: string = "";
+let scriptSideResolver: ScriptSideResolver = new ScriptSideResolver();
+let metaXmlWatchers: Array<vscode.Disposable> = [];
+let metaXmlRefreshTimeout: NodeJS.Timeout | undefined;
 
 let globalSymbolList: Record<string, MTASymbol> = {};
 let mtaKeywordList: Record<string, string> = {};
@@ -112,18 +117,18 @@ export function activate(context: vscode.ExtensionContext) {
 		registerStructuredProviders(context);
 		registerHoverProvider(context);
 
-		// reload the allowed keywords.
-		loadClientKeywords(config);
-		loadServerKeywords(config);
-
 		if (event.affectsConfiguration(CONFIG_MTA_SERVER_PATH) && resourceProvider) {
 			resourceProvider.refresh();
 		}
+
+		if (event.affectsConfiguration(CONFIG_IGNORED_FOLDERS) || event.affectsConfiguration(CONFIG_USE_GITIGNORE)) {
+			scheduleScriptSideRefresh();
+		}
 	});
 
-	// initial load
-	loadClientKeywords(config);
-	loadServerKeywords(config);
+	// initial load of the scriptside map from the workspace meta.xml files.
+	refreshScriptSides();
+	watchMetaXmlFiles(context);
 
 	// watch for switching files.
 	vscode.window.onDidChangeActiveTextEditor((textEditor) => {
@@ -150,6 +155,76 @@ export function activate(context: vscode.ExtensionContext) {
 	}
 
 	context.subscriptions.push(vscode.commands.registerCommand(`${CONFIG_KEYWORD}.scaffold-project`, handleScaffoldProject));
+}
+
+/**
+ * Rebuilds the scriptside map from the meta.xml files of the workspace folders.
+ */
+function refreshScriptSides(): void {
+	const roots: Array<string> = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
+	const config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration();
+	scriptSideResolver.refresh(roots, {
+		ignoredFolders: config.get(CONFIG_IGNORED_FOLDERS) ?? [],
+		useGitignore: config.get(CONFIG_USE_GITIGNORE) ?? false
+	});
+}
+
+/**
+ * Watches the workspace meta.xml files and refreshes the scriptside map when they change.
+ * @param context The current extension context.
+ */
+function watchMetaXmlFiles(context: vscode.ExtensionContext): void {
+	disposeMetaXmlWatchers();
+
+	const watcher: vscode.FileSystemWatcher = vscode.workspace.createFileSystemWatcher(`**/${META_XML_FILE_NAME}`);
+	const scheduleRefresh = (): void => scheduleScriptSideRefresh();
+	watcher.onDidChange(scheduleRefresh);
+	watcher.onDidCreate(scheduleRefresh);
+	watcher.onDidDelete(scheduleRefresh);
+	metaXmlWatchers.push(watcher);
+
+	const gitignoreWatcher: vscode.FileSystemWatcher = vscode.workspace.createFileSystemWatcher(`**/${GITIGNORE_FILE_NAME}`);
+	gitignoreWatcher.onDidChange(scheduleRefresh);
+	gitignoreWatcher.onDidCreate(scheduleRefresh);
+	gitignoreWatcher.onDidDelete(scheduleRefresh);
+	metaXmlWatchers.push(gitignoreWatcher);
+
+	const workspaceWatcher: vscode.Disposable = vscode.workspace.onDidChangeWorkspaceFolders(() => {
+		scheduleScriptSideRefresh();
+	});
+	metaXmlWatchers.push(workspaceWatcher);
+
+	context.subscriptions.push({
+		dispose: () => disposeMetaXmlWatchers()
+	});
+}
+
+/**
+ * Disposes the current meta.xml watchers and pending refresh.
+ */
+function disposeMetaXmlWatchers(): void {
+	if (metaXmlRefreshTimeout) {
+		clearTimeout(metaXmlRefreshTimeout);
+		metaXmlRefreshTimeout = undefined;
+	}
+	metaXmlWatchers.forEach((watcher) => watcher.dispose());
+	metaXmlWatchers = [];
+}
+
+/**
+ * Schedules a debounced refresh of the scriptside map.
+ */
+function scheduleScriptSideRefresh(): void {
+	if (metaXmlRefreshTimeout) {
+		clearTimeout(metaXmlRefreshTimeout);
+	}
+	metaXmlRefreshTimeout = setTimeout(() => {
+		metaXmlRefreshTimeout = undefined;
+		refreshScriptSides();
+		if (currentFilePath) {
+			scriptSide = scriptSideResolver.getScriptSide(currentFilePath);
+		}
+	}, META_XML_REFRESH_DEBOUNCE_MS);
 }
 
 /**
@@ -547,19 +622,21 @@ function handleScaffoldProject(): void {
 						vscode.window.showQuickPick(['Yes', 'No'], {title: "Do you want to create a git repo for this?", canPickMany: false}).then((createRepo: string|undefined) => {
 							const createGitRepo: boolean = createRepo === 'No' || !createRepo ? false : true;
 							let metaFile: string = META_XML_FILE;
-							metaFile = metaFile.replace('{author}', author);
-							metaFile = metaFile.replace('{description}', description);
-							metaFile = metaFile.replace('{name}', name);
-							metaFile = metaFile.replace('{resourceType}', resourceType);
+							metaFile = metaFile.replace('{author}', author ?? '');
+							metaFile = metaFile.replace('{description}', description ?? '');
+							metaFile = metaFile.replace('{name}', name ?? '');
+							metaFile = metaFile.replace('{resourceType}', resourceType ?? '');
 							
 							const serverFile: string = SERVER_LUA_FILE;
 							const clientFile: string = CLIENT_LUA_FILE;
 
 							const textEncoder = new TextEncoder();
 
-							vscode.workspace.fs.writeFile(vscode.Uri.joinPath(selectedWorkspace.uri, 'meta.xml'), textEncoder.encode(metaFile));
-							vscode.workspace.fs.writeFile(vscode.Uri.joinPath(selectedWorkspace.uri, 'server.lua'), textEncoder.encode(serverFile));
-							vscode.workspace.fs.writeFile(vscode.Uri.joinPath(selectedWorkspace.uri, 'client.lua'), textEncoder.encode(clientFile));
+							if (selectedWorkspace) {
+								vscode.workspace.fs.writeFile(vscode.Uri.joinPath(selectedWorkspace.uri, 'meta.xml'), textEncoder.encode(metaFile));
+								vscode.workspace.fs.writeFile(vscode.Uri.joinPath(selectedWorkspace.uri, 'server.lua'), textEncoder.encode(serverFile));
+								vscode.workspace.fs.writeFile(vscode.Uri.joinPath(selectedWorkspace.uri, 'client.lua'), textEncoder.encode(clientFile));
+							}
 
 							if (createGitRepo) {
 								const extensionContext = vscode.extensions.getExtension('vscode.git');
@@ -567,7 +644,9 @@ function handleScaffoldProject(): void {
 									vscode.window.showErrorMessage("Cannot initialize git repo: extension not available. (is git installed in your system?)");
 									return;
 								}
-								extensionContext.exports.getAPI(1).init(selectedWorkspace.uri);
+								if (selectedWorkspace) {
+									extensionContext.exports.getAPI(1).init(selectedWorkspace.uri);
+								}
 							}
 						});
 						
@@ -580,29 +659,15 @@ function handleScaffoldProject(): void {
 }
 
 /**
- * This method allows to get the current scriptside, based on the keywords provided
- * by the user.
+ * This method allows to get the current scriptside, based on the meta.xml files
+ * of the workspace.
  * @param document The current document, aka file.
  * @returns The current scriptside.
  */
 function getFileSide(document: vscode.TextDocument): string {
 	if (document && !document.isUntitled) {
-		// get the current file path and base the scriptside from the file name
 		currentFilePath = document.uri.fsPath;
-		let lastPosition: number = currentFilePath.lastIndexOf("/");
-		let fileName: string = currentFilePath.substring(lastPosition);
-		
-		// check if file has portion of keywords for client and server.
-		let clientFile = clientKeywords.some((keyword) => fileName.includes(keyword));
-		let serverFile = serverKeywords.some((keyword) => fileName.includes(keyword));
-
-		if (clientFile && !serverFile) {
-			scriptSide = Scriptside.CLIENT;
-		} else if (!clientFile && serverFile) {
-			scriptSide = Scriptside.SERVER;
-		} else {
-			scriptSide = Scriptside.SHARED;
-		}
+		scriptSide = scriptSideResolver.getScriptSide(currentFilePath);
 	} else {
 		// we don't know the scriptside, so we assume it's shared.
 		scriptSide = Scriptside.SHARED;
@@ -671,28 +736,12 @@ function registerHoverProvider(context: vscode.ExtensionContext) {
 				return;
 			}
 
-			return new vscode.Hover(mtaSymbol?.mdString);
+			return new vscode.Hover(mtaSymbol?.mdString ?? '');
 
 		}
 	});
 
 	context.subscriptions.push(provider);
-}
-
-/**
- * This method loads the client keywords from the current configuration.
- * @param config The current workspace configuration.
- */
-function loadClientKeywords(config: vscode.WorkspaceConfiguration): void {
-	clientKeywords = config.get(CONFIG_CLIENT_KEYWORDS) ?? [];
-}
-
-/**
- * This method loads the server keywords from the current configuration.
- * @param config The current workspace configuration.
- */
-function loadServerKeywords(config: vscode.WorkspaceConfiguration): void {
-	serverKeywords = config.get(CONFIG_SERVER_KEYWORDS) ?? [];
 }
 
 /**

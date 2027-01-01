@@ -14,8 +14,7 @@
 	"activationEvents": [
 		"workspaceContains:**/meta.xml",
 		"workspaceContains:**/client.lua",
-		"workspaceContains:**/server.lua",
-		"onView:lua-mtavscode.resources"
+		"workspaceContains:**/server.lua"
 	],
 	"main": "./out/extension.js",
 	"contributes": {
@@ -32,6 +31,7 @@
 			"lua-mtavscode": [
 				{
 					"id": "lua-mtavscode.resources",
+					"icon": "server",
 					"name": "Resources"
 				}
 			]
@@ -147,21 +147,18 @@
 		"configuration": {
 			"title": "lua-mtavscode",
 			"properties": {
-				"lua-mtavscode.serverSideFileKeywords": {
+				"lua-mtavscode.ignoredFolders": {
 					"type": "array",
-					"default": [
-						"s_",
-						"server"
-					],
-					"description": "This configuration allows the extension to know which keyword in a file corresponds to a serversided Lua script."
+					"default": [],
+					"items": {
+						"type": "string"
+					},
+					"description": "Folder names or workspace-relative paths excluded when scanning for meta.xml files. node_modules and .git are always ignored."
 				},
-				"lua-mtavscode.clientSideFileKeywords": {
-					"type": "array",
-					"default": [
-						"c_",
-						"client"
-					],
-					"description": "This configuration allows the extension to know which keyword in a file corresponds to a clientsided Lua script."
+				"lua-mtavscode.useGitignore": {
+					"type": "boolean",
+					"default": false,
+					"description": "Whether .gitignore files are honored when scanning for meta.xml files."
 				},
 				"lua-mtavscode.mtaServerPath": {
 					"type": "string",
@@ -210,6 +207,7 @@
 	},
 	"dependencies": {
 		"adm-zip": "^0.7.2",
+		"ignore": "^5.3.2",
 		"node-html-parser": "^9.0.25"
 	}
 }

@@ -1,4 +1,4 @@
-import {readFileSync} from 'fs';
+import {readFileSync, statSync} from 'fs';
 import {parse} from 'node-html-parser';
 
 import {TEXT_ELLIPSIS} from './constants';
@@ -29,6 +29,30 @@ export default class Utils {
             // The import is kept lazy so this utility can also be required outside the VS Code extension host.
             const vscode = require('vscode');
             vscode.window.showErrorMessage("An error has occurred trying to read the following filepath: " + path);
+        }
+    }
+
+    /**
+     * Checks whether a path exists and is a directory.
+     * @param value The path to inspect.
+     */
+    public static isDirectory(value: string): boolean {
+        try {
+            return statSync(value).isDirectory();
+        } catch {
+            return false;
+        }
+    }
+
+    /**
+     * Checks whether a path exists and is a file.
+     * @param value The path to inspect.
+     */
+    public static isFile(value: string): boolean {
+        try {
+            return statSync(value).isFile();
+        } catch {
+            return false;
         }
     }
 

@@ -84,7 +84,7 @@ Manual additions go in `src/symbols/generated.json` walking the same schema; see
 
 ## Scriptside detection
 
-`getFileSide` in `src/extension.ts` infers scriptside from the **filename** (not `meta.xml`): checks `lua-mtavscode.clientSideFileKeywords` / `serverSideFileKeywords` (defaults `c_`, `client` / `s_`, `server`). Both or neither match → `shared`. Providers only show symbols matching `scriptSide` or `shared`. Any change to detection must handle untitled documents (defaults to shared), active-editor changes, and file saves.
+`getFileSide` in `src/extension.ts` resolves scriptside through `ScriptSideResolver` (`src/classes/ScriptSideResolver.ts`), which scans the workspace folders for `meta.xml` files, parses their `<script src="..." type="..." />` entries (including glob `src` patterns) and builds an O(1) map from absolute file path to scriptside. Files not declared in any `meta.xml` default to `shared`. Scanning skips `DEFAULT_IGNORED_FOLDERS` (`node_modules`, `.git`), plus `lua-mtavscode.ignoredFolders` (folder names or workspace-relative paths) and, when `lua-mtavscode.useGitignore` is enabled, `.gitignore` rules (via the `ignore` package, nested `.gitignore` files merged). `watchMetaXmlFiles` watches `**/meta.xml` and `**/.gitignore` (create/change/delete) plus workspace folder changes, debouncing a full refresh; config changes to the ignore settings also trigger a refresh. Providers only show symbols matching `scriptSide` or `shared`. Any change to detection must handle untitled documents (defaults to shared), active-editor changes, and file saves.
 
 ## Adding / changing features
 

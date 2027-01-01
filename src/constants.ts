@@ -1,11 +1,11 @@
 /** Configuration keyword for the vscode extension settings. */
 export const CONFIG_KEYWORD: string = 'lua-mtavscode';
-/** Configuration setting for the clientside keywords to trigger detection in that scriptside. */
-export const CONFIG_CLIENT_KEYWORDS: string = `${CONFIG_KEYWORD}.clientSideFileKeywords`;
-/** Configuration setting for the serverside keywords to trigger detection in that scriptside. */
-export const CONFIG_SERVER_KEYWORDS: string = `${CONFIG_KEYWORD}.serverSideFileKeywords`;
 /** Configuration setting for the MTA:SA server installation directory. */
 export const CONFIG_MTA_SERVER_PATH: string = `${CONFIG_KEYWORD}.mtaServerPath`;
+/** Configuration setting for the folders excluded when scanning for meta.xml files. */
+export const CONFIG_IGNORED_FOLDERS: string = `${CONFIG_KEYWORD}.ignoredFolders`;
+/** Configuration setting that enables reading .gitignore files when scanning for meta.xml files. */
+export const CONFIG_USE_GITIGNORE: string = `${CONFIG_KEYWORD}.useGitignore`;
 
 /** Relative path segments from the MTA:SA server directory to the resources folder. */
 export const MTA_RESOURCES_PATH_SEGMENTS: Array<string> = ['mods', 'deathmatch', 'resources'];
@@ -71,6 +71,20 @@ export const META_XML_FILE_NAME: string = 'meta.xml';
 export const META_XML_INCLUDE_TAG: string = 'include';
 /** XML attribute that names the included resource. */
 export const META_XML_INCLUDE_RESOURCE_ATTRIBUTE: string = 'resource';
+/** XML tag that declares a script file in a meta.xml. */
+export const META_XML_SCRIPT_TAG: string = 'script';
+/** XML attribute that holds the script file path (or glob pattern) in a meta.xml. */
+export const META_XML_SCRIPT_SRC_ATTRIBUTE: string = 'src';
+/** XML attribute that holds the scriptside of a script in a meta.xml. */
+export const META_XML_SCRIPT_TYPE_ATTRIBUTE: string = 'type';
+/** Pattern matching the glob characters supported by meta.xml script src attributes. */
+export const META_XML_GLOB_PATTERN: RegExp = /[*?]/;
+/** Debounce delay before re-reading meta.xml files after a change. */
+export const META_XML_REFRESH_DEBOUNCE_MS: number = 200;
+/** Name of the git ignore file read when scanning for meta.xml files. */
+export const GITIGNORE_FILE_NAME: string = '.gitignore';
+/** Folders excluded from the meta.xml scan regardless of configuration. */
+export const DEFAULT_IGNORED_FOLDERS: Array<string> = ['node_modules', '.git'];
 
 /**
  * Template client lua file, for project scaffolding

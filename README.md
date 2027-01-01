@@ -47,9 +47,12 @@ Downloaded archives are extracted in a temporary directory, validated (including
 
 The extension has the following settings:
 
-* ``lua-mtavscode.serverSideFileKeywords``: This setting allows the extension to scan the filename to determine if it belongs to a serverside script. It's an array of strings, and by default, it has the following: ``_s, server``.
-* ``lua-mtavscode.clientSideFileKeywords``: This setting allows the extension to scan the filename to determine if it belongs to a clientside script. It's an array of strings, and by default, it has the following: ``_c, client``.
 * ``lua-mtavscode.mtaServerPath``: Path to the MTA:SA server installation directory (the folder containing ``mods/deathmatch/resources``). Used to list local resources and to install resources downloaded from the MTA Community website. Can be set from the resources view or configured manually.
+
+* ``lua-mtavscode.ignoredFolders``: Folder names or workspace-relative paths excluded when scanning for ``meta.xml`` files. ``node_modules`` and ``.git`` are always ignored.
+* ``lua-mtavscode.useGitignore``: Whether ``.gitignore`` files are honored when scanning for ``meta.xml`` files. Defaults to ``false``.
+
+The scriptside (client, server or shared) of a Lua file is detected from the ``<script src="..." type="..." />`` entries of the ``meta.xml`` files in the workspace. Files not declared in any ``meta.xml`` are treated as shared. The extension watches ``meta.xml`` and ``.gitignore`` files and refreshes the detection when they change.
 
 ## Generation script
 The wiki pages are parsed with [`generatesymbols.mjs`](./generatesymbols.mjs), which uses `llama-cli` (from [llama.cpp](https://github.com/ggml-org/llama.cpp)) and a local GGUF model to extract structured symbol data from the inconsistent wiki formatting. Raw model output is logged to the gitignored `src/symbols/llm-output.log` for debugging. See [src/symbols/README.md](./src/symbols/README.md) for usage details.
