@@ -12,6 +12,4 @@ vsc-extension-quickstart.md
 AGENTS.md
 *.gguf
 *.log
-crawlsymbols.mjs
-generatesymbols.mjs
-wikiutils.mjs
+scripts/**

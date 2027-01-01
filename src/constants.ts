@@ -73,12 +73,10 @@ export const META_XML_INCLUDE_TAG: string = 'include';
 export const META_XML_INCLUDE_RESOURCE_ATTRIBUTE: string = 'resource';
 /** XML tag that declares a script file in a meta.xml. */
 export const META_XML_SCRIPT_TAG: string = 'script';
-/** XML attribute that holds the script file path (or glob pattern) in a meta.xml. */
+/** XML attribute that holds the script file path in a meta.xml. */
 export const META_XML_SCRIPT_SRC_ATTRIBUTE: string = 'src';
 /** XML attribute that holds the scriptside of a script in a meta.xml. */
 export const META_XML_SCRIPT_TYPE_ATTRIBUTE: string = 'type';
-/** Pattern matching the glob characters supported by meta.xml script src attributes. */
-export const META_XML_GLOB_PATTERN: RegExp = /[*?]/;
 /** Debounce delay before re-reading meta.xml files after a change. */
 export const META_XML_REFRESH_DEBOUNCE_MS: number = 200;
 /** Name of the git ignore file read when scanning for meta.xml files. */

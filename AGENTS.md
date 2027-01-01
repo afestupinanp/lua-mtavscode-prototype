@@ -29,9 +29,9 @@ VS Code extension providing IntelliSense-like autocomplete, hover docs, snippets
 | `src/symbols/generated.json` | Symbol database (≥1000 methods/events), relative paths resolved from `out/` at runtime |
 | `src/symbols/mta-keywords.json` | Keyword hover docs (`root`, `source`, `localPlayer`, ...) |
 | `src/snippets/*.json` | Lua and XML snippets referenced from `package.json` `contributes.snippets` |
-| `generatesymbols.mjs` | Wiki extractor using `llama-cli` (`-hf <repo>`) with a JSON schema. ESM, appends raw model output to gitignored `src/symbols/llm-output.log` |
-| `crawlsymbols.mjs` | Crawls MTA Wiki listing pages and runs `generatesymbols.mjs` for each discovered symbol |
-| `wikiutils.mjs` | Shared wiki helpers used by the generation scripts |
+| `scripts/generatesymbols.mjs` | Wiki extractor using `llama-cli` (`-hf <repo>`) with a JSON schema. ESM, appends raw model output to gitignored `src/symbols/llm-output.log` |
+| `scripts/crawlsymbols.mjs` | Crawls MTA Wiki listing pages and runs `generatesymbols.mjs` for each discovered symbol |
+| `scripts/wikiutils.mjs` | Shared wiki helpers used by the generation scripts |
 | `out/` | Compiled output (gitignored, do not edit by hand) |
 
 ## Common commands
@@ -46,7 +46,7 @@ pnpm run package --out ./bin/extension.vsix     # build .vsix (requires compile 
 
 Notes:
 - Package manager is **pnpm** (`pnpm-lock.yaml` + `pnpm-workspace.yaml`); do not add `package-lock.json` or commit `node_modules`. Use `pnpm install` / `pnpm run <script>`.
-- `pnpm test` (`node ./out/test/runTest.js`) has **no test files** in the repo (test dir was removed). Treat compile as the main validation gate. `out/` is gitignored; run `pnpm run compile` before testing in the Extension Development Host or packaging.
+- `pnpm test` (`node ./out/test/runTest.js`) runs the Mocha test suite in `src/test/suite` without the VS Code extension host, using the `vscode` module stub in `src/test/helpers/vscodeStub.ts` (installed in `src/test/suite/index.ts`). It covers scriptside detection, resource management, autocomplete and snippets. `pnpm pretest` runs compile + lint first. `out/` is gitignored; run `pnpm run compile` before testing in the Extension Development Host or packaging.
 - `pnpm run lint` uses flat config in `eslint.config.js` (ESLint 9); it currently reports only warnings (and exits 0), so it is a safe gate. The legacy `.eslintrc.json` was removed.
 - CI ([.github/workflows/validate.yml](.github/workflows/validate.yml) and [.github/workflows/build.yml](.github/workflows/build.yml)) pins Node 22 in both workflows, installs pnpm via `pnpm/action-setup@v4`, caches the pnpm store through `actions/setup-node` keyed on `pnpm-lock.yaml` + `pnpm-workspace.yaml`, and runs `pnpm install --frozen-lockfile`. Validate lints on pushes to `dev`/`main` and PRs; Build runs `pnpm run compile` and `pnpm run package --out ./bin/extension.vsix` on `dev` pushes / releases.
 - Extension is activated by `workspaceContains:**/meta.xml|client.lua|server.lua` in `package.json`.
@@ -56,11 +56,12 @@ Notes:
 
 - 4-space indentation, tabs in `package.json` / config files; comments in JSDoc style above functions.
 - Imports: `import * as vscode from 'vscode'`, relative imports without extension.
-- **Types belong outside modules**: interface and type declarations go in dedicated files (e.g. `src/types/`), not inline inside implementation files. Group declarations in a single file only when they describe the same element (e.g. all fields of one symbol/type).
+- **Types belong outside modules**: interface and type declarations go in dedicated files (e.g. `src/types/`), not inline inside implementation files. Group declarations in a single file only when they describe the same element (e.g. all fields of one symbol/type). This also applies to tests and test helpers (`src/test/**`): declare shared test types in `src/types/` (or a dedicated types file) instead of inline in test files.
 - **Classes belong in `src/classes/`**: new classes go in the `src/classes/` folder, one class per file, following the existing `MTAClass` / `MTASymbol` style.
+- **Enums belong in `src/enums/`**: use the existing enums (`Scriptside`, `SymbolType`, `ResourceNodeKind`) instead of raw string literals for their values, and add new enums in `src/enums/` (one enum per file, default export). This also applies to tests and test helpers (`src/test/**`).
 - **Reuse over duplication**: extracting reusable logic into `Utils` (or a shared helper/module) is non-negotiable. Before writing new code, check `src/Utils.ts` and existing helpers and reuse/extend them instead of re-implementing the logic.
 - **URL composition**: build URLs with `URL` and `URLSearchParams` (via `Utils.buildUrl`). Do not append query strings manually or use `encodeURIComponent` to assemble URLs.
-- **No magic numbers**: extract numeric literals used for limits, sizes, display truncation, formats/signatures or parsing into named constants in `src/constants.ts` instead of hardcoding them in implementation files.
+- **No magic numbers**: extract numeric literals used for limits, sizes, display truncation, formats/signatures or parsing into named constants in `src/constants.ts` instead of hardcoding them in implementation files. This also applies to tests and test helpers (`src/test/**`): use named constants (or shared test constants) instead of hardcoded magic values.
 - **HTML parsing**: parse HTML with `node-html-parser` (e.g. `Utils.htmlToText`) instead of regex-based tag stripping. Do not manually strip tags with regular expressions.
 - Classes in `src/classes` expose public fields and small helper methods (`parseObject`, `generate*`). Follow the existing pattern when extending `MTASymbol` rather than adding logic in `extension.ts`.
 - Extension state lives in module-level `let` variables in `extension.ts` (`globalSymbolList`, `mtaKeywordList`, `scriptSide`, `currentFilePath`, keyword arrays). Keep that style unless a refactor is requested.
@@ -84,7 +85,7 @@ Manual additions go in `src/symbols/generated.json` walking the same schema; see
 
 ## Scriptside detection
 
-`getFileSide` in `src/extension.ts` resolves scriptside through `ScriptSideResolver` (`src/classes/ScriptSideResolver.ts`), which scans the workspace folders for `meta.xml` files, parses their `<script src="..." type="..." />` entries (including glob `src` patterns) and builds an O(1) map from absolute file path to scriptside. Files not declared in any `meta.xml` default to `shared`. Scanning skips `DEFAULT_IGNORED_FOLDERS` (`node_modules`, `.git`), plus `lua-mtavscode.ignoredFolders` (folder names or workspace-relative paths) and, when `lua-mtavscode.useGitignore` is enabled, `.gitignore` rules (via the `ignore` package, nested `.gitignore` files merged). `watchMetaXmlFiles` watches `**/meta.xml` and `**/.gitignore` (create/change/delete) plus workspace folder changes, debouncing a full refresh; config changes to the ignore settings also trigger a refresh. Providers only show symbols matching `scriptSide` or `shared`. Any change to detection must handle untitled documents (defaults to shared), active-editor changes, and file saves.
+`getFileSide` in `src/extension.ts` resolves scriptside through `ScriptSideResolver` (`src/classes/ScriptSideResolver.ts`), which scans the workspace folders for `meta.xml` files, parses their `<script src="..." type="..." />` entries and builds an O(1) map from absolute file path to scriptside. Files not declared in any `meta.xml` default to `shared`. Scanning skips `DEFAULT_IGNORED_FOLDERS` (`node_modules`, `.git`), plus `lua-mtavscode.ignoredFolders` (folder names or workspace-relative paths) and, when `lua-mtavscode.useGitignore` is enabled, `.gitignore` rules (via the `ignore` package, nested `.gitignore` files merged). `watchMetaXmlFiles` watches `**/meta.xml` and `**/.gitignore` (create/change/delete) plus workspace folder changes, debouncing a full refresh; config changes to the ignore settings also trigger a refresh. Providers only show symbols matching `scriptSide` or `shared`. Any change to detection must handle untitled documents (defaults to shared), active-editor changes, and file saves.
 
 ## Adding / changing features
 

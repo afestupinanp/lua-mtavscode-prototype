@@ -20,13 +20,13 @@
 		"src/snippets/*.json",
 		"src/symbols/*.json",
 		"src/*.ts",
-		"src/extension.ts"
+		"src/extension.ts",
+		"src/test/**/*.ts"
 	],
 	"exclude": [
 		".vscode",
 		"node_modules",
 		".vscode-test",
-		"src/test",
 		"*.md"
 	]
 }

@@ -55,6 +55,6 @@ The extension has the following settings:
 The scriptside (client, server or shared) of a Lua file is detected from the ``<script src="..." type="..." />`` entries of the ``meta.xml`` files in the workspace. Files not declared in any ``meta.xml`` are treated as shared. The extension watches ``meta.xml`` and ``.gitignore`` files and refreshes the detection when they change.
 
 ## Generation script
-The wiki pages are parsed with [`generatesymbols.mjs`](./generatesymbols.mjs), which uses `llama-cli` (from [llama.cpp](https://github.com/ggml-org/llama.cpp)) and a local GGUF model to extract structured symbol data from the inconsistent wiki formatting. Raw model output is logged to the gitignored `src/symbols/llm-output.log` for debugging. See [src/symbols/README.md](./src/symbols/README.md) for usage details.
+The wiki pages are parsed with [`generatesymbols.mjs`](./scripts/generatesymbols.mjs), which uses `llama-cli` (from [llama.cpp](https://github.com/ggml-org/llama.cpp)) and a local GGUF model to extract structured symbol data from the inconsistent wiki formatting. Raw model output is logged to the gitignored `src/symbols/llm-output.log` for debugging. See [src/symbols/README.md](./src/symbols/README.md) for usage details.
 
 To add symbols manually, or to debug the script, [please see here.](https://github.com/afestupinanp/lua-mtavscode-prototype/tree/dev/src/symbols#readme)

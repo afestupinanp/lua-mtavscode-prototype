@@ -71,7 +71,9 @@ const SYMBOL_SCHEMA = {
 };
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const RAW_OUTPUT_LOG_PATH = join(__dirname, 'src/symbols/llm-output.log');
+const PROJECT_ROOT = join(__dirname, '..');
+const SYMBOLS_DIR = join(PROJECT_ROOT, 'src/symbols');
+const RAW_OUTPUT_LOG_PATH = join(SYMBOLS_DIR, 'llm-output.log');
 
 /** Results that will be saved into src/symbols/generated.json. */
 let results = {};
@@ -341,7 +343,7 @@ const normalizeSymbol = (raw, target) => {
  * @returns {Object} Existing symbols.
  */
 const loadResults = () => {
-    const pathNameJson = `${__dirname}/src/symbols/generated.json`;
+    const pathNameJson = join(SYMBOLS_DIR, 'generated.json');
     if (!existsSync(pathNameJson)) {
         return {};
     }
@@ -357,7 +359,7 @@ const loadResults = () => {
  * @param {string} name Output filename without extension.
  */
 const writeResults = (name = 'generated') => {
-    const pathNameJson = `${__dirname}/src/symbols/${name}.json`;
+    const pathNameJson = join(SYMBOLS_DIR, `${name}.json`);
     writeFileSync(pathNameJson, JSON.stringify(results), { encoding: 'utf8' });
     console.log(`[GENERAL] Wrote ${pathNameJson}`);
 };
@@ -394,8 +396,8 @@ const parseCliArgs = (argv) => {
  * Prints usage information.
  */
 const printUsage = () => {
-    console.log('Usage: node generatesymbols.mjs <wiki-url-or-article> [more articles...] [-hf <user>/<model>[:quant]]');
-    console.log('Example: npm run generate -- outputChatBox');
+    console.log('Usage: node scripts/generatesymbols.mjs <wiki-url-or-article> [more articles...] [-hf <user>/<model>[:quant]]');
+    console.log('Example: pnpm run generate -- outputChatBox');
     console.log(`Model can also be set with the LLAMA_MODEL environment variable (default: ${MODEL_PATH}).`);
     console.log('Raw LLM output is appended to src/symbols/llm-output.log.');
 };

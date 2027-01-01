@@ -6,7 +6,6 @@ import {
     DEFAULT_IGNORED_FOLDERS,
     GITIGNORE_FILE_NAME,
     META_XML_FILE_NAME,
-    META_XML_GLOB_PATTERN,
     META_XML_SCRIPT_SRC_ATTRIBUTE,
     META_XML_SCRIPT_TAG,
     META_XML_SCRIPT_TYPE_ATTRIBUTE
@@ -247,51 +246,14 @@ export class ScriptSideResolver {
     }
 
     /**
-     * Registers the scriptside of a script src attribute, expanding glob patterns when present.
+     * Registers the scriptside of a script src attribute.
      * @param resourcePath The directory containing the meta.xml.
      * @param src The script src attribute value.
      * @param type The scriptside declared in the meta.xml.
      */
     private registerScript(resourcePath: string, src: string, type: string): void {
         const normalizedSrc: string = src.replace(/\\/g, '/');
-        if (!META_XML_GLOB_PATTERN.test(normalizedSrc)) {
-            this.scriptSides[path.resolve(resourcePath, normalizedSrc)] = type;
-            return;
-        }
-
-        const pattern: RegExp = ScriptSideResolver.globToRegExp(normalizedSrc);
-        this.walkFiles(resourcePath, (filePath: string) => {
-            const relativePath: string = path.relative(resourcePath, filePath).replace(/\\/g, '/');
-            if (pattern.test(relativePath)) {
-                this.scriptSides[path.resolve(filePath)] = type;
-            }
-        });
-    }
-
-    /**
-     * Recursively visits every file inside a directory.
-     * @param directoryPath The directory to walk.
-     * @param onFile Callback invoked with each file path.
-     */
-    private walkFiles(directoryPath: string, onFile: (filePath: string) => void): void {
-        let entries: Array<fs.Dirent>;
-        try {
-            entries = fs.readdirSync(directoryPath, {withFileTypes: true});
-        } catch {
-            return;
-        }
-
-        for (const entry of entries) {
-            const entryPath: string = path.join(directoryPath, entry.name);
-            if (entry.isDirectory()) {
-                if (this.ignoredFolders.has(entry.name)) {
-                    continue;
-                }
-                this.walkFiles(entryPath, onFile);
-            } else if (entry.isFile()) {
-                onFile(entryPath);
-            }
-        }
+        this.scriptSides[path.resolve(resourcePath, normalizedSrc)] = type;
     }
 
     /**
@@ -300,29 +262,5 @@ export class ScriptSideResolver {
      */
     private static normalizeRelativePath(value: string): string {
         return (value ?? '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-    }
-
-    /**
-     * Converts a meta.xml src glob pattern into a regular expression.
-     * @param pattern The glob pattern using forward slashes.
-     */
-    private static globToRegExp(pattern: string): RegExp {
-        let source: string = '';
-        for (let index = 0; index < pattern.length; index++) {
-            const char: string = pattern[index];
-            if (char === '*') {
-                if (pattern[index + 1] === '*') {
-                    source += '.*';
-                    index++;
-                } else {
-                    source += '[^/]*';
-                }
-            } else if (char === '?') {
-                source += '[^/]';
-            } else {
-                source += char.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-            }
-        }
-        return new RegExp(`^${source}$`);
     }
 }
